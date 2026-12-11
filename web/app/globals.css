@@ -917,6 +917,72 @@ button {
   color: var(--ink);
 }
 
+/* One moment, today only: formality, temperature, rain, mood. */
+.tune {
+  display: grid;
+  gap: 0.65rem;
+  max-width: 38rem;
+  margin-bottom: 1.5rem;
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-m);
+  background: var(--wall-raised);
+}
+.tune-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.tune-note {
+  margin: 0;
+  color: var(--graphite);
+  font-size: var(--step--1);
+}
+.tune-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+}
+.tune-label {
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+.tune-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.tune-step > button,
+.tune-mood {
+  min-height: 36px;
+  padding: 0 0.7rem;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--wall);
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+.tune-step > button:disabled {
+  opacity: 0.4;
+}
+.tune-was {
+  color: var(--graphite);
+  font-weight: 500;
+}
+.tune-moods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.tune-mood[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
 /* Small tiles in a row: a later moment's preview, or what was worn. */
 .mini-look {
   display: flex;

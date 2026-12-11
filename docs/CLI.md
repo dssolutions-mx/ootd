@@ -72,6 +72,8 @@ How moments behave:
 
 `--occasion` plans a one-moment day, without saving it.
 
+`--formality 3-4`, `--temp 10`, `--rain 60` and `--mood neutral|earthy|dark|bright` tweak that moment for this date only (every moment of the day, when `--occasion` is left off). They are saved, so the next `today` and a later `wore` use the same inputs. `--clear` removes them. `day` takes the same flags.
+
 When the date is today, `today` remembers what it showed for each moment (the latest run wins):
 that's what `wore` learns against.
 

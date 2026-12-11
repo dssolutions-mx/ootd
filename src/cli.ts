@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS, SAMPLE_ITEMS } from './core/defaults.ts';
 import { mergeSettings } from './core/settings.ts';
 import { ootdHome } from './core/paths.ts';
 import * as repo from './core/repo.ts';
+import { normalizeOverride, parseFormalityRange, parseMood, parseRain, parseTemp } from './core/override.ts';
 import { addDays, buildReport, isDirty, momentsFor, todayIn, washLimitFor } from './core/rules.ts';
 import { migrate } from './core/schema.ts';
 import { explainPreferences } from './core/learn.ts';
@@ -29,8 +30,8 @@ Usage: ootd <command> [args] [--pretty]
   list [--category <c>] [--status active|retired|all] [--dirty]
   find <text>                           look up items by name, color, type
   show <id>  ·  photo <id>
-  today [--date YYYY-MM-DD] [--occasion <o>]   the day's moments, each with its best outfits
-  day [--add <o>] [--remove <o>] [--set a,b,c] [--reset] [--date]   today's moments (gym, office, dinner…)
+  today [--date YYYY-MM-DD] [--occasion <o>] [--formality 3-4] [--temp 10] [--rain 60] [--mood neutral|earthy|dark|bright] [--clear]
+  day [--add <o>] [--remove <o>] [--set a,b,c] [--reset] [--date] [--formality 3-4] [--temp 10] [--rain 60] [--mood …] [--clear]
   wore <id...> [--occasion <o>] [--date YYYY-MM-DD] [--liked]   --occasion is required on a day with several moments
   feel cold|warm                        tune how warmly ootd dresses you
   taste                                 what ootd has learned about your taste
@@ -61,6 +62,11 @@ const OPTIONS = {
   pretty: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
+  formality: { type: 'string' },
+  temp: { type: 'string' },
+  rain: { type: 'string' },
+  mood: { type: 'string' },
+  clear: { type: 'boolean' },
 } as const;
 
 type Flags = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>['values'];
@@ -97,6 +103,31 @@ async function requireItem(db: Db, id: number) {
 
 async function weatherFor(settings: Settings, date: string) {
   return settings.city ? getWeather(settings.city, date) : null;
+}
+
+/** Writes --formality/--temp/--rain/--mood/--clear onto each named moment. No flags is a no-op. */
+async function saveOverrideFlags(db: Db, date: string, occasions: string[], flags: Flags) {
+  if (!flags.formality && !flags.temp && flags.rain === undefined && !flags.mood && !flags.clear) return;
+  if (flags.clear && (flags.formality || flags.temp || flags.rain !== undefined || flags.mood)) {
+    throw new Error('--clear resets the moment; leave off --formality, --temp, --rain and --mood');
+  }
+  const stored = await repo.listMomentOverrides(db, date);
+  for (const occasion of occasions) {
+    if (flags.clear) {
+      await repo.setMomentOverride(db, date, occasion, null);
+      continue;
+    }
+    const next = normalizeOverride({
+      ...stored[occasion],
+      ...(flags.formality
+        ? { formality_min: parseFormalityRange(flags.formality).min, formality_max: parseFormalityRange(flags.formality).max }
+        : {}),
+      ...(flags.temp ? { temp_c: parseTemp(flags.temp) } : {}),
+      ...(flags.rain !== undefined ? { rain: parseRain(flags.rain) } : {}),
+      ...(flags.mood ? { mood: parseMood(flags.mood) } : {}),
+    });
+    await repo.setMomentOverride(db, date, occasion, next);
+  }
 }
 
 const commands: Record<string, (c: Ctx) => Promise<unknown>> = {
@@ -189,7 +220,10 @@ const commands: Record<string, (c: Ctx) => Promise<unknown>> = {
 
   async today({ db, settings, flags, today }) {
     const date = flags.date ? parseDate(flags.date) : today;
-    const day = await planDay(db, settings, { date, occasions: flags.occasion ? parseMoments('--occasion', flags.occasion) : undefined });
+    const explicit = flags.occasion ? parseMoments('--occasion', flags.occasion) : null;
+    const occasions = explicit ?? (await dayMoments(db, settings, date));
+    await saveOverrideFlags(db, date, occasions, flags);
+    const day = await planDay(db, settings, { date, occasions: explicit ?? undefined });
     if (date === today) await rememberShown(db, date, day); // what wore learns against
     return day;
   },
@@ -211,7 +245,9 @@ const commands: Record<string, (c: Ctx) => Promise<unknown>> = {
     // The routine itself is no override: `custom` then agrees with what `today` says.
     if (next !== current) await repo.setDayPlan(db, date, next.join() === routine.join() ? null : next);
     const stored = await repo.getDayPlan(db, date);
-    return { date, occasions: stored ?? routine, custom: stored !== null };
+    const occasions = stored ?? routine;
+    await saveOverrideFlags(db, date, flags.occasion ? parseMoments('--occasion', flags.occasion) : occasions, flags);
+    return { date, occasions, custom: stored !== null, overrides: await repo.listMomentOverrides(db, date) };
   },
 
   async wore({ db, settings, flags, args, today }) {

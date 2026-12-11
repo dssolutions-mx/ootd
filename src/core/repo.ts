@@ -1,4 +1,5 @@
-import type { Category, DateString, Db, Item, ItemPatch, NewItem, Outfit, Rejection, Settings, Weather } from '../types.ts';
+import { normalizeOverride, overrideActive } from './override.ts';
+import type { Category, DateString, Db, Item, ItemPatch, MomentOverride, NewItem, Outfit, Rejection, Settings, Weather } from '../types.ts';
 
 // Both drivers must return identical shapes, so dates, timestamps and counts are normalized in SQL.
 // jsonb params are always sent as JSON text: node-postgres (Neon) would turn a JS array into a PG array literal.
@@ -236,6 +237,25 @@ export async function getDayPlan(db: Db, date: DateString): Promise<string[] | n
 }
 
 /** Stores the day's moments; null removes the override (back to the routine). */
+export async function listMomentOverrides(db: Db, date: DateString): Promise<Record<string, MomentOverride>> {
+  const rows = await db.query<{ occasion: string; value: MomentOverride }>('select occasion, value from moment_overrides where date = $1', [date]);
+  return Object.fromEntries(rows.map((r) => [r.occasion, normalizeOverride(r.value)]));
+}
+
+/** null, or an override with nothing set, deletes the row. */
+export async function setMomentOverride(db: Db, date: DateString, occasion: string, override: MomentOverride | null): Promise<void> {
+  const value = override ? normalizeOverride(override) : null;
+  if (!value || !overrideActive(value)) {
+    await db.query('delete from moment_overrides where date = $1 and occasion = $2', [date, occasion]);
+    return;
+  }
+  await db.query(
+    `insert into moment_overrides (date, occasion, value) values ($1, $2, $3::jsonb)
+     on conflict (date, occasion) do update set value = excluded.value`,
+    [date, occasion, JSON.stringify(value)],
+  );
+}
+
 export async function setDayPlan(db: Db, date: DateString, occasions: string[] | null): Promise<void> {
   if (occasions === null) await db.query('delete from day_plans where date = $1', [date]);
   else

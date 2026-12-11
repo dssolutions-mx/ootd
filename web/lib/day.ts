@@ -1,5 +1,5 @@
 // A day of moments (gym, office, dinner) in words and states. Pure, so `node --test` can load it too.
-import type { Category, Weather } from '@ootd/types.ts';
+import type { Category, MomentOverride, Weather } from '@ootd/types.ts';
 import { article } from './format.ts';
 import { capitalize } from './piece.ts';
 
@@ -14,6 +14,14 @@ export interface MomentView {
   slots: Record<Category, number[]>;
   dirty: number;
   worn: { id: number; liked: boolean; ids: number[] } | null;
+  /** The occasion's usual range, before today's tweak. */
+  baseFormality: { min: number; max: number };
+  /** What this moment is dressed for right now (override applied). */
+  formality: { min: number; max: number };
+  override: MomentOverride;
+  /** Forecast before the override. Null when there is no forecast. */
+  forecastTemp: number | null;
+  forecastRain: number | null;
 }
 
 export type MomentState = 'logged' | 'next' | 'later';

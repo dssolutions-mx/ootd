@@ -188,6 +188,23 @@ export interface Suggestion {
   carried: number[];
 }
 
+export const MOODS = ['neutral', 'earthy', 'dark', 'bright'] as const;
+export type Mood = (typeof MOODS)[number];
+
+/**
+ * Tweaks for one moment of one day. A null field means "use the occasion / the forecast".
+ * Stored per date and occasion, so a later look at that moment dresses the same way.
+ */
+export interface MomentOverride {
+  formality_min: number | null;
+  formality_max: number | null;
+  /** Air temperature to dress for, instead of the forecast. */
+  temp_c: number | null;
+  /** Rain chance 0–100, instead of the forecast. */
+  rain: number | null;
+  mood: Mood | null;
+}
+
 export interface TodayPlan {
   date: DateString;
   weekday: Weekday;
@@ -195,6 +212,8 @@ export interface TodayPlan {
   formality: { min: number; max: number };
   warmth: [number, number];
   weather: Weather | null;
+  /** Present when planned by planToday. Hand-built plans in tests can omit it. */
+  override?: MomentOverride;
   need_outerwear: boolean;
   slots: Record<Category, Candidate[]>;
   /** Full outfits worn inside repeat_window_days: don't propose the same set again. */
