@@ -7,7 +7,7 @@ const iso = (col: string) => `to_char(${col} at time zone 'UTC', 'YYYY-MM-DD"T"H
 
 const ITEM_SELECT = `
   select i.id, i.name, i.category, i.subcategory, i.colors, i.palette, i.pattern, i.formality, i.warmth, i.seasons,
-         i.wears_before_wash, i.wears_since_wash, i.status, i.photo_pathname, i.notes,
+         i.wears_before_wash, i.wears_since_wash, i.status, i.photo_pathname, i.cutout_pathname, i.notes,
          ${iso('i.created_at')} as created_at,
          ${day('w.last_worn_on')} as last_worn_on, coalesce(w.wear_count, 0)::int as wear_count
   from items i
@@ -24,7 +24,7 @@ const outfitCols = (itemIds = ITEM_IDS) =>
 
 const ITEM_COLUMNS = new Set([
   'name', 'category', 'subcategory', 'colors', 'palette', 'pattern', 'formality', 'warmth', 'seasons',
-  'wears_before_wash', 'notes', 'status', 'wears_since_wash', 'photo_pathname',
+  'wears_before_wash', 'notes', 'status', 'wears_since_wash', 'photo_pathname', 'cutout_pathname',
 ]);
 const JSONB_COLUMNS = new Set(['palette']);
 
@@ -118,7 +118,7 @@ export async function insertItem(db: Db, item: NewItem & { wears_before_wash: nu
 export async function updateItem(
   db: Db,
   id: number,
-  patch: ItemPatch & { photo_pathname?: string | null },
+  patch: ItemPatch & { photo_pathname?: string | null; cutout_pathname?: string | null },
 ): Promise<Item> {
   const entries = Object.entries(patch).filter(([, v]) => v !== undefined);
   // Keys become column names in the SQL, so only known columns get through.

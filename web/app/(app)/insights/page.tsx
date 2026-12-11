@@ -159,10 +159,7 @@ function CalendarSection({ today, outfits, pieces }: { today: string; outfits: A
         if (date > today) return null;
         const looks = (byDay.get(date) ?? []).toReversed().map((o) => ({
           occasion: o.occasion,
-          pieces: o.item_ids
-            .map((id) => pieces.get(id))
-            .filter((p): p is Piece => !!p)
-            .map((p) => ({ id: p.id, name: p.name, hex: p.swatches[0]?.hex ?? '#a7a29a' })),
+          pieces: o.item_ids.map((id) => pieces.get(id)).filter((p): p is Piece => !!p),
         }));
         return { date, label: formatDay(date, { weekday: 'short', day: 'numeric', month: 'short' }), today: date === today, looks };
       }),

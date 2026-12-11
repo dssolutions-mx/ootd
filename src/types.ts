@@ -44,6 +44,8 @@ export interface Item {
   wears_since_wash: number;
   status: 'active' | 'retired';
   photo_pathname: string | null;
+  /** Transparent PNG of the garment, when a plain background could be removed. Null falls back to the photo. */
+  cutout_pathname: string | null;
   notes: string | null;
   created_at: string;
   // Derived from the wear log by the repo, never stored:
@@ -139,6 +141,8 @@ export interface PhotoStore {
   readonly kind: 'local' | 'blob';
   /** Downscales (longest side 1024px, JPEG) and stores the image; returns the pathname to save on the item. */
   put(itemId: number, image: Buffer): Promise<string>;
+  /** Stores a transparent PNG cutout; returns its pathname. */
+  putCutout(itemId: number, png: Buffer): Promise<string>;
   /** A link an agent can show the owner: a file path for local, a temporary URL for blob. */
   link(pathname: string): Promise<string>;
   /** The stored JPEG bytes (for serving through an authenticated route); null if missing. */

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { openDb } from './adapters/db.ts';
+import { makeCutout, saveGarmentPhoto } from './adapters/cutout.ts';
 import { measurePhoto, openPhotoStore } from './adapters/photos.ts';
 import { geocodeCity, getWeather } from './adapters/weather.ts';
 import { DEFAULT_SETTINGS, SAMPLE_ITEMS } from './core/defaults.ts';
@@ -26,6 +27,7 @@ Usage: ootd <command> [args] [--pretty]
   init [--city <name>] [--sample]       create the database; --sample adds example clothes
   add --data '<json>' [--photo <file>]  add a piece of clothing
   edit <id> [--data '<json>'] [--photo <file>]
+  cutouts                               make missing cutouts for pieces that already have a photo
   list [--category <c>] [--status active|retired|all] [--dirty]
   find <text>                           look up items by name, color, type
   show <id>  ·  photo <id>
@@ -130,8 +132,8 @@ const commands: Record<string, (c: Ctx) => Promise<unknown>> = {
     const created = await repo.insertItem(db, { ...item, wears_before_wash });
     if (!flags.photo) return created;
     try {
-      const pathname = await photos.put(created.id, readFileSync(flags.photo));
-      return await repo.updateItem(db, created.id, { photo_pathname: pathname });
+      const saved = await saveGarmentPhoto(photos, created.id, readFileSync(flags.photo));
+      return await repo.updateItem(db, created.id, saved);
     } catch (err) {
       throw new Error(`item ${created.id} was added, but its photo failed (${(err as Error).message}). Retry with: ootd edit ${created.id} --photo <file>`);
     }
@@ -147,13 +149,15 @@ const commands: Record<string, (c: Ctx) => Promise<unknown>> = {
       const image = readFileSync(flags.photo);
       const { palette } = await measurePhoto(image);
       const patch = parseItemPatch(flags.data ? parseJson('--data', flags.data) : {});
+      const saved = await saveGarmentPhoto(photos, id, image);
       // A new photo is a new measurement; explicit colors/palette in --data win.
       item = await repo.updateItem(db, id, {
-        photo_pathname: await photos.put(id, image),
+        ...saved,
         ...(patch.palette ? {} : { palette }),
         ...(patch.colors || !palette.length ? {} : { colors: colorNames(palette) }),
       });
       if (before.photo_pathname) await photos.remove(before.photo_pathname).catch(() => {}); // an orphaned old photo is harmless
+      if (before.cutout_pathname) await photos.remove(before.cutout_pathname).catch(() => {});
     }
     return item;
   },
@@ -274,6 +278,33 @@ const commands: Record<string, (c: Ctx) => Promise<unknown>> = {
     return repo.updateItem(db, id, { status: 'retired' });
   },
 
+  async cutouts({ db, photos }) {
+    const items = await repo.listItems(db, { status: 'all' });
+    let made = 0;
+    let skipped = 0;
+    let unchanged = 0;
+    for (const item of items) {
+      if (!item.photo_pathname || item.cutout_pathname) {
+        skipped++;
+        continue;
+      }
+      const bytes = await photos.read(item.photo_pathname);
+      if (!bytes) {
+        unchanged++;
+        continue;
+      }
+      const png = await makeCutout(bytes);
+      if (!png) {
+        unchanged++;
+        continue;
+      }
+      const cutout_pathname = await photos.putCutout(item.id, png);
+      await repo.updateItem(db, item.id, { cutout_pathname });
+      made++;
+    }
+    return { made, skipped, unchanged };
+  },
+
   async delete({ db, photos, args }) {
     if (!args.length) throw new Error('delete needs at least one id');
     const ids = args.map(parseId);
@@ -286,6 +317,7 @@ const commands: Record<string, (c: Ctx) => Promise<unknown>> = {
       const item = await repo.deleteUnwornItem(db, id);
       if (!item) continue;
       if (item.photo_pathname) await photos.remove(item.photo_pathname).catch(() => {}); // an orphaned photo is harmless
+      if (item.cutout_pathname) await photos.remove(item.cutout_pathname).catch(() => {});
       deleted.push(item);
     }
     return { deleted };

@@ -1,5 +1,6 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { saveGarmentPhoto } from '@ootd/adapters/cutout.ts';
 import * as repo from '@ootd/core/repo.ts';
 import { washLimitFor } from '@ootd/core/rules.ts';
 import { parseItemPatch, parseNewItem } from '@ootd/core/validate.ts';
@@ -59,7 +60,7 @@ export async function saveScan(form: FormData): Promise<ScanResult> {
   if (!photo) return { ok: true, id };
 
   try {
-    await repo.updateItem(db, id, { photo_pathname: await getPhotos().put(id, photo) });
+    await repo.updateItem(db, id, await saveGarmentPhoto(getPhotos(), id, photo));
     refreshAll();
     return { ok: true, id };
   } catch (err) {
@@ -89,21 +90,25 @@ export async function saveEdit(itemId: unknown, form: FormData): Promise<ScanRes
   const before = await repo.getItem(db, id);
   if (!before) return { ok: false, error: 'That piece no longer exists.' };
 
-  let photo_pathname: string | undefined;
+  let saved: { photo_pathname: string; cutout_pathname: string | null } | undefined;
   if (photo) {
     try {
-      photo_pathname = await getPhotos().put(id, photo);
+      saved = await saveGarmentPhoto(getPhotos(), id, photo);
     } catch (err) {
       return { ok: false, error: `The new photo couldn’t be stored (${message(err)}). Nothing was changed.` };
     }
   }
   try {
-    await repo.updateItem(db, id, { ...patch, photo_pathname });
+    await repo.updateItem(db, id, { ...patch, ...saved });
   } catch (err) {
-    if (photo_pathname) await getPhotos().remove(photo_pathname).catch(() => {});
+    if (saved) {
+      await getPhotos().remove(saved.photo_pathname).catch(() => {});
+      if (saved.cutout_pathname) await getPhotos().remove(saved.cutout_pathname).catch(() => {});
+    }
     return { ok: false, error: `Couldn’t save the changes: ${message(err)}` };
   }
-  if (photo_pathname && before.photo_pathname) await getPhotos().remove(before.photo_pathname).catch(() => {}); // an orphaned old photo is harmless
+  if (saved && before.photo_pathname) await getPhotos().remove(before.photo_pathname).catch(() => {}); // an orphaned old photo is harmless
+  if (saved && before.cutout_pathname) await getPhotos().remove(before.cutout_pathname).catch(() => {});
   refreshAll();
   return { ok: true, id };
 }

@@ -5,6 +5,7 @@ import {
   NAMED_COLORS,
   deltaE,
   extractPalette,
+  foregroundMask,
   hexToRgb,
   nameColor,
   oklabToOklch,
@@ -375,4 +376,14 @@ test('empty palettes are skipped, not penalized', () => {
   assert.deepEqual(outfitColorScore([]), { score: 0.75, notes: [] });
   assert.deepEqual(outfitColorScore([[], [sw('navy')]]), { score: 0.75, notes: [] });
   assert.deepEqual(outfitColorScore([[sw('navy')], [], [sw('grey')]]), outfitColorScore([[sw('navy')], [sw('grey')]]));
+});
+
+test('foregroundMask keeps the garment and drops a plain background', () => {
+  const sheet = image(80, 60, (x, y) => (x >= 18 && x < 62 && y >= 14 && y < 46 ? [20, 35, 80] : [244, 242, 236]));
+  const alpha = foregroundMask(sheet);
+  assert.ok(alpha);
+  assert.equal(alpha[2 * 80 + 2], 0, 'the sheet is transparent');
+  assert.equal(alpha[30 * 80 + 40], 255, 'the garment is opaque');
+  const filled = image(40, 40, () => [20, 35, 80]);
+  assert.equal(foregroundMask(filled), null, 'a frame with no plain background stays a photo');
 });

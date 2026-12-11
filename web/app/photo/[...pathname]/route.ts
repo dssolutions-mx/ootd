@@ -1,7 +1,7 @@
 import { getPhotos, isAuthed } from '@/lib/server';
 
 // Pathnames are random per upload (items/<id>-<hex>.jpg), so a URL's bytes never change: cache them for a year, privately.
-const PATHNAME = /^items\/[\w-]+\.jpg$/; // the store's own layout; anything else is not a photo
+const PATHNAME = /^items\/[\w-]+\.(jpg|png)$/; // the store's own layout; anything else is not a photo
 
 export async function GET(_request: Request, ctx: RouteContext<'/photo/[...pathname]'>) {
   if (!(await isAuthed())) return new Response(null, { status: 401 });
@@ -11,7 +11,7 @@ export async function GET(_request: Request, ctx: RouteContext<'/photo/[...pathn
   if (!bytes) return new Response(null, { status: 404 });
   return new Response(new Uint8Array(bytes), {
     headers: {
-      'Content-Type': 'image/jpeg',
+      'Content-Type': pathname.endsWith('.png') ? 'image/png' : 'image/jpeg',
       'Content-Length': String(bytes.length),
       'Cache-Control': 'private, max-age=31536000, immutable',
     },

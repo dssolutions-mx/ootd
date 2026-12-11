@@ -1,10 +1,11 @@
 'use client';
-import { useId, useState, useTransition, type CSSProperties } from 'react';
+import { useId, useState, useTransition } from 'react';
 import type { Category } from '@ootd/types.ts';
 import { skipToday, undoOutfit, wearOutfit } from '@/lib/actions';
 import { placeOf, type MomentView } from '@/lib/day';
 import { BODY_ORDER, byBody, capitalize, CATEGORY_LABEL, lastWornText, type Piece } from '@/lib/piece';
 import { Garment } from './Garment';
+import { Lookbook } from './Lookbook';
 import { Swatches } from './Swatches';
 import { useToast } from './Toast';
 import { focusAfterUpdate } from '@/lib/focus';
@@ -84,6 +85,7 @@ export function TodayView({ suggestions, pieces, slots, occasion, carryFrom, ove
         <p className="lede" style={{ marginTop: '0.5rem' }}>
           Everything that suits {placeOf(occasion)} today, longest unworn first. Tap to choose.
         </p>
+        <Lookbook pieces={piecesOf([...selected]).sort(byBody)} live />
         {BODY_ORDER.filter((c) => slots[c].length > 0).map((c) => (
           <div className="slot" key={c}>
             <h4 className="subhead">{CATEGORY_LABEL[c].many}</h4>
@@ -127,10 +129,10 @@ export function TodayView({ suggestions, pieces, slots, occasion, carryFrom, ove
   const from = kept.size > 0 ? carryFrom : null;
   return (
     <div>
-      <ul className="look" key={index}>
-        {look.map((p, n) => (
-          <li className="look-piece" key={p.id} style={{ '--i': n } as CSSProperties}>
-            <Garment piece={p} eager={n < 2} />
+      <Lookbook key={index} pieces={look} />
+      <ul className="piece-notes">
+        {look.map((p) => (
+          <li key={p.id}>
             <div className="wall-label">
               <h3>{capitalize(p.name)}</h3>
               {from && kept.has(p.id) && <p className="carry-mark">From {placeOf(from)}</p>}
@@ -141,10 +143,10 @@ export function TodayView({ suggestions, pieces, slots, occasion, carryFrom, ove
               </p>
               {(p.daysSince === null || p.daysSince >= overdueAfter) && <p className="overdue">{lastWornText(p)}</p>}
               <Swatches swatches={p.swatches} measured={p.measured} />
-              <button type="button" className="text-btn" disabled={pending} onClick={() => skip(p)}>
-                Not this piece
-              </button>
             </div>
+            <button type="button" className="text-btn" disabled={pending} onClick={() => skip(p)}>
+              Not this piece
+            </button>
           </li>
         ))}
       </ul>

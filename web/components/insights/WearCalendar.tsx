@@ -1,9 +1,11 @@
 'use client';
 import Link from 'next/link';
 import { Fragment, useId, useState, type CSSProperties } from 'react';
+import type { Piece } from '@/lib/piece';
+import { Lookbook } from '../Lookbook';
 import s from './insights.module.css';
 
-export type Look = { occasion: string; pieces: { id: number; name: string; hex: string }[] };
+export type Look = { occasion: string; pieces: Piece[] };
 /** null = a day still to come this week. */
 export type Day = { date: string; label: string; today: boolean; looks: Look[] } | null;
 
@@ -57,18 +59,21 @@ export function WearCalendar({ weeks, months }: { weeks: Day[][]; months: (strin
       <div id={captionId} className={`chip-caption ${s.caption}`} aria-live="polite">
         {shown ? (
           shown.looks.map((l, n) => (
-            <p key={n}>
-              <strong>{shown.label}</strong>, {l.occasion}:{' '}
-              {l.pieces.map((p, i) => (
-                <Fragment key={p.id}>
-                  <span className={s.piece}>
-                    <span className="chip-dot" style={{ background: p.hex }} aria-hidden="true" />
-                    <Link href={`/closet/${p.id}`}>{p.name}</Link>
-                  </span>
-                  {i < l.pieces.length - 1 && ', '}
-                </Fragment>
-              ))}
-            </p>
+            <div key={`${l.occasion}-${n}`}>
+              <Lookbook pieces={l.pieces} compact />
+              <p>
+                <strong>{shown.label}</strong>, {l.occasion}:{' '}
+                {l.pieces.map((p, i) => (
+                  <Fragment key={p.id}>
+                    <span className={s.piece}>
+                      <span className="chip-dot" style={{ background: p.swatches[0]?.hex ?? '#a7a29a' }} aria-hidden="true" />
+                      <Link href={`/closet/${p.id}`}>{p.name}</Link>
+                    </span>
+                    {i < l.pieces.length - 1 && ', '}
+                  </Fragment>
+                ))}
+              </p>
+            </div>
           ))
         ) : (
           <p>Select a filled day to see what you wore.</p>

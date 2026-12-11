@@ -41,6 +41,7 @@ function item(id: number, over: Partial<Item> = {}): Item {
     wears_since_wash: 0,
     status: 'active',
     photo_pathname: null,
+    cutout_pathname: null,
     notes: null,
     created_at: '2026-01-01T00:00:00Z',
     last_worn_on: null,
