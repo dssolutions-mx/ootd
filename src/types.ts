@@ -102,12 +102,21 @@ export interface City {
   timezone: string; // IANA, e.g. "Europe/Lisbon"
 }
 
+export interface OccasionDef {
+  min: number;
+  max: number;
+  /** Sportswear moment (gym, run): a full change in and out; nothing carries over. */
+  active?: boolean;
+  /** Judged on the evening temperature (mean of the day's low and high) instead of the high. */
+  evening?: boolean;
+}
+
 export interface Settings {
   city: City | null;
-  /** Occasion for each weekday when the owner doesn't say otherwise. */
-  routine: Record<Weekday, string>;
-  /** Allowed formality range per occasion. Unknown occasions fall back to 'casual'. */
-  occasions: Record<string, { min: number; max: number }>;
+  /** The usual day for each weekday: its moments in order, e.g. ["gym", "office"]. (A legacy single string means one moment.) */
+  routine: Record<Weekday, string[]>;
+  /** Per occasion: allowed formality range, plus how the moment behaves. Unknown occasions fall back to 'casual'. */
+  occasions: Record<string, OccasionDef>;
   /** Wears before washing, keyed by lowercase subcategory first, then by category. null = never. */
   wash_defaults: Record<string, number | null>;
   /** Ordered by max_temp_c ascending; the first band whose max_temp_c >= the day's high applies. */
@@ -154,11 +163,29 @@ export interface Candidate {
 }
 
 /** A complete outfit proposed by src/core/compose.ts. */
+/** What the composer knows about a candidate outfit; also the input of the learned preference model. */
+export interface OutfitFeatures {
+  color: number; // 0..1 sub-scores, as in Suggestion.scores
+  rotation: number;
+  formality: number;
+  pattern: number;
+  accents: number; // distinct non-neutral hues
+  tonal: boolean; // one hue family across the pieces
+  neutral_only: boolean;
+  contrast: number; // lightness difference between the top (or one-piece) and the bottom, 0..1
+  formality_mean: number; // 1..5
+  bold_patterns: number; // stripe, check, print
+  families: string[]; // distinct color families present, sorted
+}
+
 export interface Suggestion {
   item_ids: number[]; // top+bottom or one_piece, shoes, outerwear when needed, optional accessories
   score: number; // higher is better
   scores: { rotation: number; color: number; formality: number; pattern: number };
   why: string[]; // short human reasons, e.g. "navy + grey: a classic neutral base"
+  features: OutfitFeatures;
+  /** Pieces kept from the day's previous moment (office → dinner); [] otherwise. */
+  carried: number[];
 }
 
 export interface TodayPlan {
@@ -187,4 +214,51 @@ export interface Report {
   never_worn: { id: number; name: string }[];
   most_worn: { id: number; name: string; wears: number }[]; // top 5 in the last 30 days
   waiting_for_wash: { id: number; name: string }[];
+}
+
+// ---- day plans (several outfits a day) ----
+
+/** One moment of the day: its own candidates and suggestions, and what was logged for it. */
+export interface MomentPlan extends TodayPlan {
+  /** The outfit already logged for this moment today, if any. */
+  worn: Outfit | null;
+  /** The previous moment this one carries over from (office → dinner), or null for a full change. */
+  carry_from: string | null;
+  active: boolean;
+  evening: boolean;
+}
+
+export interface DayPlan {
+  date: DateString;
+  weekday: Weekday;
+  weather: Weather | null;
+  /** The moments in order, e.g. ["gym", "office", "dinner"]: today's override if set, else the routine. */
+  occasions: string[];
+  /** True when today's moments were changed from the routine. */
+  custom: boolean;
+  moments: MomentPlan[];
+}
+
+// ---- learning ----
+
+export type FeedbackKind = 'chosen' | 'passed' | 'liked' | 'rejected_item' | 'rejected_pair' | 'too_cold' | 'too_warm';
+
+/** A Gaussian belief about one weight: mean and precision (1 / variance). */
+export interface Belief {
+  mean: number;
+  precision: number;
+}
+
+/** The owner's learned taste. Stored as one JSON document; versioned so it can evolve. */
+export interface Preferences {
+  version: 1;
+  /** Weights over OutfitFeatures-derived inputs (see learn.ts for the names). */
+  weights: Record<string, Belief>;
+  /** Per-item bias, keyed by item id. */
+  items: Record<string, Belief>;
+  /** Pairwise comparisons learned from, for the confidence ramp. */
+  signals: number;
+  /** Learned from "too cold"/"too warm": °C subtracted from the forecast before choosing warmth (positive = runs cold). */
+  comfort_offset_c: number;
+  updated_at: string;
 }
