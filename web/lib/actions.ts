@@ -6,7 +6,7 @@ import { redirect } from 'next/navigation';
 import * as repo from '@ootd/core/repo.ts';
 import { momentsFor, normalizeMoments } from '@ootd/core/rules.ts';
 import { MAX_MOMENTS, parseMoments } from '@ootd/core/validate.ts';
-import { feel, likeWorn, logWear, skipPiece } from '@ootd/core/wear.ts';
+import { feel, likeWorn, logWear, skipPiece, unlikeWorn, unlogWear } from '@ootd/core/wear.ts';
 import type { Db, Settings } from '@ootd/types.ts';
 import { authMode, createSessionToken, passcodeMatches, safeNext, SESSION_COOKIE } from './auth';
 import { capitalize } from './piece';
@@ -118,7 +118,8 @@ export async function wearOutfit(itemIds: unknown, occasion: unknown): Promise<A
 
 export async function undoOutfit(outfitId: unknown): Promise<ActionResult> {
   return attempt(async () => {
-    const removed = await repo.deleteOutfit(await getDb(), id(outfitId));
+    // Also forgets what ootd learned from it: an undone mis-tap mustn't become a preference.
+    const removed = await unlogWear(await getDb(), id(outfitId));
     if (!removed) return { ok: false, error: 'That outfit was already removed.' };
     refreshAll();
     return { ok: true };
@@ -131,7 +132,7 @@ export async function clearMoment(occasion: unknown): Promise<ActionResult> {
     const o = moment(occasion);
     const [db, date] = await Promise.all([getDb(), todayForWrite()]);
     const logged = await repo.listOutfits(db, { since: date, until: date });
-    for (const outfit of logged.filter((x) => x.occasion === o)) await repo.deleteOutfit(db, outfit.id);
+    for (const outfit of logged.filter((x) => x.occasion === o)) await unlogWear(db, outfit.id); // and what was learned from it
     refreshAll();
     return { ok: true };
   });
@@ -145,6 +146,7 @@ export async function likeOutfit(outfitId: unknown, liked: unknown): Promise<Act
     if (!before) return { ok: false, error: 'That outfit no longer exists.' };
     const after = await repo.setOutfitLiked(db, before.id, liked === true);
     if (after.liked && !before.liked) await likeWorn(db, after, settings);
+    if (!after.liked && before.liked) await unlikeWorn(db, after.id);
     refreshAll();
     return { ok: true };
   });

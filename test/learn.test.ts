@@ -222,7 +222,7 @@ test('rejected item: a gentle nudge down for that piece; taste weights untouched
   const step = p1.items['5']!.mean - p0.items['5']!.mean;
   assert.ok(step < -0.01 && step > -0.1, `step ${step}`);
   assert.deepEqual(p1.weights, p0.weights);
-  assert.equal(p1.signals, p0.signals + 1);
+  assert.equal(p1.signals, p0.signals + 0.5, 'a half-weight signal counts half toward the ramp');
   const o = { ...testSet[0]!, item_ids: [5, 11, 12] };
   const drop = preferenceBonus(p0, { explore: false })!(o.features, o.item_ids) - preferenceBonus(p1, { explore: false })!(o.features, o.item_ids);
   assert.ok(drop > 0 && drop < 0.02, `bonus drop ${drop}`);

@@ -6,6 +6,7 @@ import { byBody, capitalize, type Piece } from '@/lib/piece';
 import { Garment } from './Garment';
 import { HeartIcon } from './icons';
 import { useToast } from './Toast';
+import { attr, focusAfterUpdate } from '@/lib/focus';
 
 type Feel = 'too_cold' | 'just_right' | 'too_warm';
 
@@ -36,6 +37,7 @@ export function WornMoment({ outfitId, liked, pieces, occasion }: { outfitId: nu
     start(async () => {
       const res = await clearMoment(occasion);
       toast({ message: res.ok ? `Cleared ${placeOf(occasion)}. Pick again.` : res.error });
+      if (res.ok) focusAfterUpdate(`.moment-chip[data-occasion=${attr(occasion)}] a`); // the worn row (and its Change button) is gone
     });
 
   const report = (f: (typeof FEELS)[number]) =>

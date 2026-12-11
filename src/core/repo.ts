@@ -157,31 +157,40 @@ export async function latestOutfit(db: Db): Promise<Outfit | null> {
   return outfit ?? null;
 }
 
+type NewOutfit = { worn_on: DateString; occasion: string; weather: Weather | null; liked: boolean; item_ids: number[] };
+
 /**
  * Logs the outfit, its items and their wash counts in one atomic statement. A piece already in another
- * outfit that day (office, then dinner) isn't counted twice: it's one wear.
+ * outfit that day (office, then dinner) isn't counted twice: it's one wear. With `onlyIfNoneFor`, nothing
+ * is logged (null) when that date and occasion already have an outfit: one outfit per moment.
  */
+export function insertOutfit(db: Db, o: NewOutfit): Promise<Outfit>;
+export function insertOutfit(db: Db, o: NewOutfit, opts: { onlyIfNoneFor?: { date: DateString; occasion: string } }): Promise<Outfit | null>;
 export async function insertOutfit(
   db: Db,
-  o: { worn_on: DateString; occasion: string; weather: Weather | null; liked: boolean; item_ids: number[] },
-): Promise<Outfit> {
+  o: NewOutfit,
+  opts: { onlyIfNoneFor?: { date: DateString; occasion: string } } = {},
+): Promise<Outfit | null> {
   // CTEs share one snapshot, so the new outfit_items are read from new_oi's RETURNING, not the table.
   const [outfit] = await db.query<Outfit>(
     `with new_o as (
-       insert into outfits (worn_on, occasion, weather, liked) values ($1, $2, $3::jsonb, $4) returning *
+       insert into outfits (worn_on, occasion, weather, liked)
+       select $1::date, $2::text, $3::jsonb, $4::boolean
+       where $6::date is null or not exists (select 1 from outfits where worn_on = $6::date and occasion = $7::text)
+       returning *
      ), new_oi as (
        insert into outfit_items (outfit_id, item_id)
        select distinct new_o.id, x from new_o, unnest($5::int[]) x
        returning item_id
      ), washed as (
        update items i set wears_since_wash = i.wears_since_wash + 1
-       where i.id = any($5::int[]) and not ${wornThatDay('$1::date')}
+       where i.id = any($5::int[]) and exists (select 1 from new_o) and not ${wornThatDay('$1::date')}
        returning i.id
      )
      select ${outfitCols(`coalesce((select array_agg(item_id order by item_id) from new_oi), '{}')`)} from new_o o`,
-    [o.worn_on, o.occasion, o.weather && JSON.stringify(o.weather), o.liked, o.item_ids],
+    [o.worn_on, o.occasion, o.weather && JSON.stringify(o.weather), o.liked, o.item_ids, opts.onlyIfNoneFor?.date ?? null, opts.onlyIfNoneFor?.occasion ?? null],
   );
-  return outfit!;
+  return outfit ?? null;
 }
 
 /**

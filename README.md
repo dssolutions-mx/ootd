@@ -68,8 +68,8 @@ outfits on:
 | **Color harmony** | Neutrals anchor; one or two accents; analogous or complementary; no clashes; tonal outfits need contrast |
 | **Rotation** | Never-worn and long-unworn pieces come first; nothing from yesterday; no repeat of a recent outfit |
 | **Formality** | Pieces agree with each other and with the occasion |
-| **Pattern** | At most one bold pattern |
-| **Your taste** | A learned bonus from your past choices, capped so it reorders close calls but never breaks the rules above |
+| **Pattern** | Prefers at most one bold pattern (a preference, not a hard rule) |
+| **Your taste** | A learned bonus from your past choices, capped so it reorders close calls. It never overrides cleanliness, weather, formality or avoided pairs |
 
 You get the top three, each with a one-line *why*. The web app shows them directly. An agent
 starts from them, and can deviate when you tell it something ("client dinner tonight", "not

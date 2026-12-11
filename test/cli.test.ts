@@ -131,10 +131,10 @@ describe('ootd CLI (local mode)', () => {
   });
 
   test('wore rejects unknown and retired items', () => {
-    fails(/99999/, 'wore', '99999');
+    fails(/99999/, 'wore', '99999', '--occasion', 'office');
     const [first] = ok('list') as Item[];
     ok('retire', String(first!.id));
-    fails(/retired/, 'wore', String(first!.id));
+    fails(/retired/, 'wore', String(first!.id), '--occasion', 'office');
   });
 
   test('delete removes only never-worn items', () => {
@@ -164,21 +164,45 @@ describe('ootd CLI (local mode)', () => {
     assert.equal(dinner!.evening, true);
     assert.equal(dinner!.carry_from, 'office', 'dinner starts from the office outfit');
 
-    // Log the gym first: wore without --occasion takes the first moment not logged yet.
+    // Several moments: wore must be told which one.
     const g = gym!.suggestions[0]!;
     assert.ok(g, 'a gym outfit exists in the sample closet');
-    assert.equal(ok('wore', ...g.item_ids.map(String), '--date', date).outfit.occasion, 'gym');
+    fails(/--occasion <one of gym, office, dinner>/, 'wore', ...g.item_ids.map(String), '--date', date);
+    assert.equal(ok('wore', ...g.item_ids.map(String), '--date', date, '--occasion', 'gym').outfit.occasion, 'gym');
     const o = office!.suggestions[0]!;
     assert.ok(!o.item_ids.some((id) => g.item_ids.includes(id) && gym!.slots.top.some((c) => c.id === id)), 'no gym top at the office');
-    assert.equal(ok('wore', ...o.item_ids.map(String), '--date', date).outfit.occasion, 'office');
+    assert.equal(ok('wore', ...o.item_ids.map(String), '--date', date, '--occasion', 'office').outfit.occasion, 'office');
 
     const after: DayPlan = ok('today', '--date', date);
     assert.ok(after.moments[0]!.worn && after.moments[1]!.worn && !after.moments[2]!.worn);
     const d = after.moments[2]!.suggestions[0]!;
     assert.ok(d.carried.length > 0, 'dinner keeps pieces from the office');
 
-    assert.deepEqual(ok('day', '--date', date, '--remove', 'dinner').occasions, ['gym', 'office']);
+    fails(/an outfit is logged for office on 2026-12-16: change it first/, 'day', '--date', date, '--remove', 'office');
+    assert.deepEqual(ok('day', '--date', date, '--add', 'party', '--remove', 'dinner').occasions, ['gym', 'office', 'party'], 'both apply');
+    assert.deepEqual(ok('day', '--date', date, '--remove', 'party').occasions, ['gym', 'office']);
     assert.equal(ok('day', '--date', date, '--reset').custom, false);
+  });
+
+  test('day: an edit back to the routine is no override, for day and today alike', () => {
+    const date = '2026-12-17'; // a Thursday: the routine says office
+    assert.equal(ok('day', '--date', date, '--add', 'dinner').custom, true);
+    const back = ok('day', '--date', date, '--remove', 'dinner');
+    assert.deepEqual([back.occasions, back.custom], [['office'], false]);
+    assert.equal(ok('day', '--date', date, '--set', 'gym,office').custom, true);
+    assert.equal(ok('day', '--date', date, '--set', 'office').custom, false);
+    assert.equal((ok('today', '--date', date) as DayPlan).custom, false);
+  });
+
+  test('today remembers what it showed; wore learns against it', () => {
+    const day: DayPlan = ok('today', '--occasion', 'party'); // today, as the agent runs it each morning
+    const s = only(day).suggestions;
+    assert.ok(s.length >= 2, 'the sample closet dresses a party two ways');
+    const before = ok('taste').signals;
+    ok('wore', ...s[1]!.item_ids.map(String), '--occasion', 'party');
+    assert.equal(ok('taste').signals, before + 1, 'passed over the one shown above it');
+    ok('undo');
+    assert.equal(ok('taste').signals, before, 'undo forgets it');
   });
 
   test('learning: feel and taste', () => {

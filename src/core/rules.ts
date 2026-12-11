@@ -103,17 +103,20 @@ export function isDirty(item: Item): boolean {
 const dirtyToday = (item: Item, wornToday: Set<number>) =>
   isDirty(wornToday.has(item.id) ? { ...item, wears_since_wash: item.wears_since_wash - 1 } : item);
 
-/**
- * The warmth band for the day: judged on the high, or on the evening temperature (the mean of the low
- * and the high) with `evening`. `comfortOffsetC` (positive = runs cold) is subtracted first.
- */
+type Felt = { evening?: boolean; comfortOffsetC?: number };
+
+/** The temperature a moment is dressed for: the high, or with `evening` the mean of the low and the high, minus `comfortOffsetC` (positive = runs cold). */
+const feltTemp = (weather: Weather, opts: Felt) =>
+  (opts.evening ? (weather.temp_min_c + weather.temp_max_c) / 2 : weather.temp_max_c) - (opts.comfortOffsetC ?? 0);
+
+/** The warmth band for a moment, judged on its felt temperature (see feltTemp). */
 export function warmthFor(
   weather: Weather | null,
   settings: Settings,
-  opts: { evening?: boolean; comfortOffsetC?: number } = {},
+  opts: Felt = {},
 ): { warmth: [number, number]; need_outerwear: boolean } {
   if (!weather) return { warmth: [1, 5], need_outerwear: false };
-  const temp = (opts.evening ? (weather.temp_min_c + weather.temp_max_c) / 2 : weather.temp_max_c) - (opts.comfortOffsetC ?? 0);
+  const temp = feltTemp(weather, opts);
   const bands = settings.warmth_bands.toSorted((a, b) => a.max_temp_c - b.max_temp_c);
   const band = bands.find((b) => b.max_temp_c >= temp) ?? bands.at(-1);
   const rainy = weather.precipitation_probability >= settings.rain_outerwear_threshold;
@@ -147,7 +150,7 @@ const COLD_DAY_C = 12;
 
 /**
  * Candidates for one moment of `date`. Optional, for a day with several moments:
- * - `exclude`: pieces worn earlier today in a moment this one can't carry from (shoes and accessories are exempt);
+ * - `exclude`: pieces worn or planned earlier today that this moment can't reuse (shoes and accessories are exempt);
  * - `carry`: pieces of the previous moment's outfit, kept in their slot past the cap and yesterday's rule when they still fit;
  * - `evening` and `comfortOffsetC`: passed to warmthFor.
  */
@@ -169,10 +172,11 @@ export function planToday(
   const { date, occasion, weather, settings } = ctx;
   const formality = formalityFor(occasion, settings);
   const { warmth, need_outerwear } = warmthFor(weather, settings, ctx);
-  // The calendar season, unless the forecast says otherwise: a 30°C December day is summer for clothes,
-  // a 5°C May morning is winter. In between, the calendar decides (no shorts on a mild winter day).
+  // The calendar season, unless the felt temperature (the same one the warmth uses) says otherwise: a 30°C
+  // December day is summer for clothes, a 5°C May morning is winter. In between, the calendar decides.
   const calendar = seasonFor(date, settings.city?.latitude ?? null);
-  const season: Season = !weather ? calendar : weather.temp_max_c >= HOT_DAY_C ? 'summer' : weather.temp_max_c < COLD_DAY_C ? 'winter' : calendar;
+  const temp = weather && feltTemp(weather, ctx);
+  const season: Season = temp === null ? calendar : temp >= HOT_DAY_C ? 'summer' : temp < COLD_DAY_C ? 'winter' : calendar;
   const neglect = settings.neglect_window_days;
   // Rotation as of the start of the day: what an earlier moment today put on doesn't make it less due now.
   const { last, count } = wearStats(outfits.filter((o) => o.worn_on < date), date, neglect);
@@ -185,6 +189,7 @@ export function planToday(
     rejections.filter((r) => r.item_b === null && r.rejected_on === date).map((r) => r.item_a),
   );
   const exempt = (c: Category) => c === 'shoes' || c === 'accessory';
+  const sportswear = occasionDef(occasion, settings).active ?? false;
 
   // Checked in this order; an item is counted under the first rule it fails.
   const rules: [keyof TodayPlan['excluded'], (i: Item) => boolean][] = [
@@ -204,7 +209,8 @@ export function planToday(
     [
       'formality',
       (i) => {
-        const slack = exempt(i.category) ? 1 : 0;
+        // Shoes and accessories may be one step off, except shoes for sportswear: no leather sneakers at the gym.
+        const slack = exempt(i.category) && !(sportswear && i.category === 'shoes') ? 1 : 0;
         return i.formality < formality.min - slack || i.formality > formality.max + slack;
       },
     ],
@@ -234,7 +240,7 @@ export function planToday(
       formality: item.formality,
       warmth: item.warmth,
       palette: item.palette,
-      days_since_worn: days,
+      days_since_worn: wornToday.has(item.id) ? 0 : days, // what the owner sees; the score stays as of the start of the day
       wears_in_window: wears,
       score,
     });

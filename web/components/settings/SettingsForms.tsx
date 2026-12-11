@@ -192,17 +192,14 @@ export function RoutineForm({ routine, occasions, max }: { routine: Settings['ro
                 <span id={`day-${d}`} className={s.dayName}>
                   {day}
                 </span>
+                <span className={s.addRow}>
                 <select
+                  key={list.join()}
                   id={`${d}-add`}
                   className={s.control}
-                  value=""
+                  defaultValue=""
                   disabled={list.length >= max}
-                  aria-label={`Add a moment to ${day}`}
-                  onChange={(e) => {
-                    const o = e.target.value;
-                    // A full day disables this select: then focus the new moment's remove button instead.
-                    change(d, [...list, o], `${capitalize(o)} added to ${day}.`, list.length + 1 >= max ? `${d}-${o}-x` : `${d}-add`);
-                  }}
+                  aria-label={`Moment to add to ${day}`}
                 >
                   <option value="" disabled>
                     {list.length >= max ? `Full: ${max} moments` : 'Add a moment'}
@@ -215,6 +212,21 @@ export function RoutineForm({ routine, occasions, max }: { routine: Settings['ro
                       </option>
                     ))}
                 </select>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={list.length >= max}
+                  onClick={() => {
+                    const select = document.getElementById(`${d}-add`) as HTMLSelectElement | null;
+                    const o = select?.value;
+                    if (!o) return select?.focus();
+                    // A full day disables the select and this button: then focus the new moment's remove button instead.
+                    change(d, [...list, o], `${capitalize(o)} added to ${day}.`, list.length + 1 >= max ? `${d}-${o}-x` : `${d}-add`);
+                  }}
+                >
+                  Add
+                </button>
+                </span>
               </div>
               <ol className={s.moments}>
                 {list.map((o, i) => (

@@ -8,7 +8,9 @@ import { momentsFor, normalizeMoments, occasionDef, occasionFor, planToday, week
  * The whole day, moment by moment (gym, office, dinner): each with its own candidates, suggestions and
  * logged outfit. Moments come from `occasions`, else today's stored override, else the routine.
  * Between two standard moments the next one starts from the previous outfit (what was logged for it, else
- * its top suggestion); into or out of an active moment it's a full change. Shared by the CLI and the web app.
+ * its top suggestion); into or out of an active moment it's a full change. Sportswear doesn't mix with the rest
+ * of the day: an active moment leaves out what any earlier moment wore (or plans to), and every moment leaves out
+ * what an earlier active one did (shoes and accessories exempt). Shared by the CLI and the web app.
  */
 export async function buildDay(
   db: Db,
@@ -35,19 +37,20 @@ export async function buildDay(
   const occasions = asked.length > 0 ? asked : routine;
   const category = new Map(items.map((i) => [i.id, i.category]));
   const today = outfits.filter((o) => o.worn_on === date); // newest first
+  const outfitOf = (m: MomentPlan) => m.worn?.item_ids ?? m.suggestions[0]?.item_ids ?? [];
 
   const moments: MomentPlan[] = [];
   for (const occasion of occasions) {
     const { active = false, evening = false } = occasionDef(occasion, settings);
     const prev = moments.at(-1);
-    const prevIds = prev ? (prev.worn?.item_ids ?? prev.suggestions[0]?.item_ids ?? []) : [];
+    const prevIds = prev ? outfitOf(prev) : [];
     const carry = prev && !prev.active && !active ? prevIds.filter((id) => category.has(id) && category.get(id) !== 'accessory') : [];
     const plan = planToday(items, outfits, rejections, {
       date,
       occasion,
       weather,
       settings,
-      exclude: prev && (prev.active || active) ? prevIds : [],
+      exclude: moments.filter((m) => active || m.active).flatMap(outfitOf),
       carry,
       evening,
       comfortOffsetC: opts.comfortOffsetC,

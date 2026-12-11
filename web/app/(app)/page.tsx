@@ -4,7 +4,7 @@ import type { Category } from '@ootd/types.ts';
 import * as repo from '@ootd/core/repo.ts';
 import { momentsFor, normalizeMoments } from '@ootd/core/rules.ts';
 import { MAX_MOMENTS } from '@ootd/core/validate.ts';
-import { planDay } from '@ootd/core/wear.ts';
+import { planDay, rememberShown } from '@ootd/core/wear.ts';
 import { DayView } from '@/components/DayView';
 import { daySentence, eveningTemp, momentStates, placeOf, withLogged, type MomentView } from '@/lib/day';
 import { formatDay, weatherSentence } from '@/lib/format';
@@ -28,6 +28,8 @@ export default async function TodayPage({ searchParams }: PageProps<'/'>) {
   const storedMoments = normalizeMoments(stored);
   const planned = storedMoments.length ? storedMoments : momentsFor(today, settings);
   const day = await planDay(db, settings, { date: today, occasions: override ? [override] : withLogged(planned, loggedToday) });
+  // What this page shows is what "Wore it" is compared against when ootd learns (the latest view wins).
+  await rememberShown(db, today, day);
   const pieces = new Map(items.map((i) => [i.id, toPiece(i, today)]));
   const moments: MomentView[] = day.moments.map((m) => ({
     occasion: m.occasion,

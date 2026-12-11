@@ -7,7 +7,8 @@ import type { Candidate, Category, Db, Item, Outfit, Settings, Suggestion, Today
 import { composeOutfits, featuresOf } from '../src/core/compose.ts';
 import { DEFAULT_SETTINGS, SAMPLE_ITEMS } from '../src/core/defaults.ts';
 import * as repo from '../src/core/repo.ts';
-import { buildReport, momentsFor, occasionFor, planToday, warmthFor, washLimitFor } from '../src/core/rules.ts';
+import { emptyPreferences, preferenceBonus, updatePairwise } from '../src/core/learn.ts';
+import { addDays, buildReport, momentsFor, occasionFor, planToday, warmthFor, washLimitFor } from '../src/core/rules.ts';
 import { migrate } from '../src/core/schema.ts';
 import { mergeSettings } from '../src/core/settings.ts';
 import { buildDay, buildToday } from '../src/core/today.ts';
@@ -136,6 +137,26 @@ test('warmthFor: the comfort offset is subtracted before picking the band', () =
   assert.equal(p.need_outerwear, true);
 });
 
+test('season: judged on the same felt temperature as the warmth (evening, comfort offset)', () => {
+  const may = '2027-05-20'; // spring
+  const w: Weather = { ...weather(25, 9), date: may }; // afternoon 25 (summer), evening 17 (spring)
+  const items = [item(1, { seasons: ['summer'] }), item(2, { seasons: ['spring'] })];
+  const tops = (over: { occasion: string; evening?: boolean; comfortOffsetC?: number }) =>
+    ids(planToday(items, [], [], { date: may, weather: w, settings: S, ...over }).slots.top);
+  assert.deepEqual(tops({ occasion: 'office' }), [1], 'a 25°C afternoon dresses for summer');
+  assert.deepEqual(tops({ occasion: 'dinner', evening: true }), [2], 'a 17°C evening is still spring');
+  assert.deepEqual(tops({ occasion: 'office', comfortOffsetC: 3 }), [2], 'runs cold: 25 feels like 22');
+  const cold = { ...w, temp_max_c: 15, temp_min_c: 5 }; // evening 10: winter
+  assert.deepEqual(ids(planToday([item(3, { seasons: ['winter'] })], [], [], { date: may, occasion: 'dinner', weather: cold, settings: S, evening: true }).slots.top), [3]);
+});
+
+test('sportswear: no ±1 formality allowance for shoes, so no leather sneakers at the gym', () => {
+  const items = sampleItems();
+  const shoes = (occasion: string) => planToday(items, [], [], { date: DATE, occasion, weather: null, settings: S }).slots.shoes.map((c) => c.name);
+  assert.deepEqual(shoes('gym'), ['grey running shoes']);
+  assert.ok(shoes('office').includes('white leather sneakers'), 'other moments keep the allowance');
+});
+
 // ---- rotation by day ----
 
 test('rotation counts distinct days, not outfits', () => {
@@ -156,7 +177,8 @@ test('an earlier moment today neither ages a piece nor makes it dirty for later 
   const outfits = [outfit(DATE, [1], 'office'), outfit('2026-12-01', [1])];
   const p = planToday([shirt, other], outfits, [], { date: DATE, occasion: 'dinner', weather: null, settings: S });
   assert.deepEqual(ids(p.slots.top), [1]);
-  assert.equal(p.slots.top[0]!.days_since_worn, 9, 'rotation as of the start of the day');
+  assert.equal(p.slots.top[0]!.score, 9 - 5, 'rotation as of the start of the day: 9 days, one wear in the window');
+  assert.equal(p.slots.top[0]!.days_since_worn, 0, 'but it was last worn today');
   assert.equal(p.excluded.dirty, 1);
 });
 
@@ -417,6 +439,78 @@ test('buildDay: stored moments, a logged first moment, carry-over and a full cha
   const usual = await buildDay(db, S, { date: DATE });
   assert.deepEqual([usual.occasions, usual.custom, usual.moments.length], [['office'], false, 1]);
   assert.deepEqual((await buildDay(db, S, { date: DATE, occasions: ['Office', 'office'] })).occasions, ['office']);
+});
+
+const core = (items: Item[], ids: number[]) => ids.filter((x) => !['shoes', 'accessory'].includes(items.find((i) => i.id === x)!.category));
+const offered = (m: { slots: Record<Category, Candidate[]> }) => Object.values(m.slots).flat().map((c) => c.id);
+
+test('[office, gym, dinner]: the gym leaves out the office outfit, dinner leaves out the gym kit', async () => {
+  const items = await addSample();
+  await repo.setDayPlan(db, DATE, ['office', 'gym', 'dinner']);
+  const first = await buildDay(db, S, { date: DATE });
+  const office = await log(DATE, 'office', first.moments[0]!.suggestions[0]!.item_ids);
+  const [, gym, dinner] = (await buildDay(db, S, { date: DATE })).moments;
+  for (const x of core(items, office.item_ids)) assert.ok(!offered(gym!).includes(x), `office piece ${x} offered at the gym`);
+  const kit = gym!.suggestions[0]!.item_ids; // planned, not logged yet
+  assert.ok(core(items, kit).length > 0);
+  for (const x of core(items, kit)) assert.ok(!offered(dinner!).includes(x), `gym piece ${x} offered at dinner`);
+  // Logged, it's the logged kit that stays out.
+  const worn = await log(DATE, 'gym', [items.find((i) => i.name === 'grey training tee')!.id, items.find((i) => i.name === 'charcoal joggers')!.id]);
+  const after = (await buildDay(db, S, { date: DATE })).moments[2]!;
+  for (const x of worn.item_ids) assert.ok(!offered(after).includes(x));
+});
+
+test('[gym, office, run]: the run leaves out what the gym and the office wore or plan to', async () => {
+  const items = await addSample();
+  await repo.setDayPlan(db, DATE, ['gym', 'office', 'run']);
+  const [gym, office, run] = (await buildDay(db, S, { date: DATE })).moments;
+  const earlier = [...core(items, gym!.suggestions[0]!.item_ids), ...core(items, office!.suggestions[0]!.item_ids)];
+  assert.ok(earlier.length >= 4);
+  for (const x of earlier) assert.ok(!offered(run!).includes(x), `${items.find((i) => i.id === x)!.name} offered for the run`);
+  assert.ok(offered(run!).includes(items.find((i) => i.name === 'grey running shoes')!.id), 'shoes are exempt');
+});
+
+test('the overdue note counts outfits logged earlier today', async () => {
+  const items = await addSample();
+  await repo.setDayPlan(db, DATE, ['office', 'dinner']);
+  const office = await log(DATE, 'office', (await buildDay(db, S, { date: DATE })).moments[0]!.suggestions[0]!.item_ids);
+  const day = await buildDay(db, S, { date: DATE });
+  const wornToday = office.item_ids.map((x) => items.find((i) => i.id === x)!.name);
+  const notes = day.moments.flatMap((m) => m.suggestions.flatMap((s) => s.why));
+  assert.ok(day.moments[1]!.suggestions.some((s) => s.carried.length > 0), 'dinner keeps pieces worn this morning');
+  for (const n of notes) for (const name of wornToday) assert.ok(!n.startsWith(`${name}:`), `"${n}" about a piece worn today`);
+});
+
+test('exploration: with ~20 signals the top suggestion is the same on most days', () => {
+  // A closet in use: every piece worn once, on different days, so rotation tells the outfits apart.
+  const items = sampleItems();
+  const history = items.map((i, k) => outfit(addDays(DATE, -2 - ((k * 7) % 29)), [i.id]));
+  const p = planToday(items, history, [], { date: DATE, occasion: 'office', weather: { ...weather(8, 1), precipitation_probability: 10 }, settings: S });
+  const pool = composeOutfits(p, { count: 10 });
+  assert.ok(pool.length >= 8);
+  // Owners who, shown two of these, take the one with fewer accent colors (a coin flip when equal), 20 times.
+  const owner = (seed: number) => {
+    let h = seed;
+    const rnd = () => ((h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0) / 2 ** 32;
+    let prefs = emptyPreferences();
+    while (prefs.signals < 20) {
+      const [a, b] = [pool[Math.floor(rnd() * pool.length)]!, pool[Math.floor(rnd() * pool.length)]!];
+      if (a === b) continue;
+      const aWins = a.features.accents !== b.features.accents ? a.features.accents < b.features.accents : rnd() < 0.5;
+      prefs = aWins ? updatePairwise(prefs, a, b) : updatePairwise(prefs, b, a);
+    }
+    return prefs;
+  };
+  let same = 0;
+  let total = 0;
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const prefs = owner(seed);
+    const top = (opts: { seed?: string; explore?: boolean }) => composeOutfits(p, { bonus: preferenceBonus(prefs, opts) })[0]!.item_ids.join();
+    const settled = top({ explore: false });
+    for (let n = 0; n < 30; n++, total++) if (top({ seed: `${addDays(DATE, n)}:office` }) === settled) same++;
+  }
+  // Tempered draws keep it on ~2 days in 3 (untempered ones: about half); exploring the rest.
+  assert.ok(same / total >= 0.6, `the top pick matched the settled one on ${same} of ${total} days`);
 });
 
 test('buildToday is a one-moment day shaped like a TodayPlan', async () => {

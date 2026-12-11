@@ -7,6 +7,7 @@ import { BODY_ORDER, byBody, capitalize, CATEGORY_LABEL, lastWornText, type Piec
 import { Garment } from './Garment';
 import { Swatches } from './Swatches';
 import { useToast } from './Toast';
+import { focusAfterUpdate } from '@/lib/focus';
 
 interface Props {
   suggestions: MomentView['suggestions'];
@@ -34,6 +35,7 @@ export function TodayView({ suggestions, pieces, slots, occasion, carryFrom, ove
       const res = await wearOutfit(ids, occasion);
       if (!res.ok) return toast({ message: res.error });
       window.scrollTo(0, 0); // the strip ticks this moment off and the next one opens: read it from the top
+      focusAfterUpdate('.moment-chip[data-state="next"] a'); // the Wore it button is gone; the next moment's chip (or the heading) takes focus
       const outfitId = res.outfitId;
       toast({
         message: `Logged for ${placeOf(occasion)}.`,

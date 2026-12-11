@@ -25,9 +25,10 @@ If `ootd` isn't found, install it with `npm i -g ootd` (Node 22.18 or newer). Cl
 
 | Command | Use it to |
 |---|---|
-| `ootd today [--occasion <o>] [--date YYYY-MM-DD]` | Get today's plan: weather, occasion, ranked candidates per slot |
-| `ootd wore <id...> [--occasion <o>] [--date YYYY-MM-DD] [--liked]` | Log what was worn |
-| `ootd undo [<outfit-id>]` | Remove a logged outfit (the latest by default) |
+| `ootd today [--date YYYY-MM-DD]` | Get the day: weather and its moments (gym, office, dinner…), each with ranked suggestions and candidates per slot |
+| `ootd day [--add <o>] [--remove <o>] [--set a,b,c] [--reset]` | Change today's moments ("dinner tonight": `--add dinner`) |
+| `ootd wore <id...> --occasion <o> [--date YYYY-MM-DD] [--liked]` | Log what was worn for one moment. Always pass `--occasion` |
+| `ootd undo [<outfit-id>]` | Remove a logged outfit (the latest by default) and what ootd learned from it |
 | `ootd reject <id>` · `ootd reject <a> <b>` | Leave one piece out today · never pair these two again |
 | `ootd like [<outfit-id>]` | Save an outfit as liked (the latest by default) |
 | `ootd add --data '<json>' [--photo <file>]` | Add one piece |
@@ -111,7 +112,7 @@ A suit is two pieces: the jacket (`outerwear`, "suit jacket") and the trousers (
 
 Rate shoes and accessories too: `today` keeps sandals out of the cold and boots or wool scarves out of the heat (shoes and accessories get one point of slack).
 
-**seasons**: leave empty (`[]`, the default) for all-season pieces, which is most of them. Warmth already handles temperature. Only set seasons when a piece truly belongs to part of the year: linen or shorts → `["spring","summer"]`, a heavy wool coat → `["fall","winter"]`. With a forecast, a clearly hot day (24°C+) counts as summer and a cold one (under 12°C) as winter, whatever the calendar says; otherwise the calendar season applies. Seasons are a hard filter, so use them sparingly.
+**seasons**: leave empty (`[]`, the default) for all-season pieces, which is most of them. Warmth already handles temperature. Only set seasons when a piece truly belongs to part of the year: linen or shorts → `["spring","summer"]`, a heavy wool coat → `["fall","winter"]`. With a forecast, a clearly hot moment (24°C+) counts as summer and a cold one (under 12°C) as winter, whatever the calendar says; otherwise the calendar season applies. Evening moments go by the evening temperature. Seasons are a hard filter, so use them sparingly.
 
 **wears_before_wash**: leave it out. The CLI fills it from `settings.wash_defaults` by subcategory, then category (shirts and tees 1, polos 2, chinos 3, sweaters 4, jeans 5, jackets 15, shoes and accessories never). Set it only when the owner says otherwise ("I wear my jeans ten times") or for something unusual; `null` means it never needs washing.
 
@@ -139,7 +140,7 @@ ootd edit 13 --photo /path/to/better-photo.jpg
 
 Do this when the owner asks ("outfit?", "what should I wear?") or on the scheduled morning run.
 
-1. Run `ootd today`. If the owner mentioned an occasion ("client dinner", "site visit"), use the closest name from `settings.occasions` and pass `--occasion <o>`. An unknown occasion falls back to the casual range, so add it to settings first if none is close.
+1. Run `ootd today`. If the owner mentioned an occasion ("client dinner", "site visit"), use the closest name from `settings.occasions`, run `ootd day --add <o>`, then `ootd today` again. An unknown occasion falls back to the casual range, so add it to settings first if none is close.
 2. Read the day: `weather`, `occasions` (the day's moments in order, e.g. gym → office → dinner) and `moments`. Each moment is a full plan of its own: `occasion`, `formality`, `warmth`, `need_outerwear`, `slots`, `suggestions`, `worn` (already logged today?), `active` (sportswear), `evening` and `carry_from`. If the owner mentions an extra moment ("dinner tonight", "I'm going to the gym first"), run `ootd day --add <occasion>` and then `ootd today` again; remove one with `ootd day --remove <occasion>`.
 3. For each moment not yet `worn`, pick one outfit. **Start from its `suggestions[0]`**. ootd already applied the owner's learned taste to that ranking, so prefer it. For a moment with `carry_from` (dinner after the office), the suggestions keep most of the earlier outfit; say what to keep and what to change ("keep the shirt and chinos, swap in the loafers"). Skip moments that are already `worn`. `ootd` already scored complete outfits on measured color harmony, rotation, formality and pattern, and each comes with `why` lines you can reuse. Propose it as is unless something the owner told you (or the weather in their words) argues against it; then take the next suggestion, or build your own from `slots` with the rules below.
 4. Send the message.
@@ -222,18 +223,18 @@ If you can't build a complete outfit (no shoes; no top + bottom and no one_piece
 
 | The owner says | You do |
 |---|---|
-| ✅, "wore it", "yes" | `ootd wore <ids>`, adding `--occasion <o>` if today's occasion wasn't the routine one. Reply "Logged ✅". If `warnings` come back, mention them in a few words. |
-| ✅❤️, "love this" | `ootd wore <ids> --liked`. If already logged, `ootd like`. |
+| ✅, "wore it", "yes" | `ootd wore <ids> --occasion <o>`, always naming the moment. Reply "Logged ✅". If `warnings` come back, mention them in a few words. |
+| ✅❤️, "love this" | `ootd wore <ids> --occasion <o> --liked`. If already logged, `ootd like`. |
 | ❤️ on an earlier outfit | `ootd history` to find it, then `ootd like <outfit-id>`. |
 | 🔄, "another" | Pick again from the same plan. No need to rerun `today`. |
 | "Not that shirt" | `ootd reject <id>`, then `ootd today` again (the piece is now left out for today) and re-pick. |
 | "These don't go together" | `ootd reject <a> <b>`, then re-pick. The pair is avoided from now on. |
-| "I wore something else", "I wore my grey hoodie and jeans" | `ootd find <words>` for each piece. One match: use it. Several: ask which, in one short line. None: ask whether to add it. Then `ootd wore <ids>`. |
+| "I wore something else", "I wore my grey hoodie and jeans" | `ootd find <words>` for each piece. One match: use it. Several: ask which, in one short line. None: ask whether to add it. Then `ootd wore <ids> --occasion <o>`. |
 | "Yesterday I wore..." | Same, with `--date YYYY-MM-DD`. |
 | "Undo that", "that was wrong" | `ootd undo` (the latest outfit), or `ootd undo <outfit-id>`. |
 | "Did laundry", "washed everything" | `ootd laundry-done`. |
 | "Washed the jeans and the white tee" | `ootd find` each, then `ootd laundry-done <ids>`. |
-| "Client dinner today", "site visit" | `ootd today --occasion <o>` and re-pick. |
+| "Client dinner today", "site visit" | `ootd day --add <o>`, then `ootd today`, and pick for the new moment. |
 | "It's colder / raining" (unlike the forecast) | If `slots.outerwear` has candidates, add one. If not, say no outerwear fits today's plan. |
 | "I gave away the red sweater", "my boots broke" | `ootd find`, confirm which piece if unsure, then `ootd retire <id>`. |
 | "You added that twice", "that's not mine" | `ootd delete <id>` (only works if it was never worn; otherwise `ootd retire <id>`). |
@@ -244,7 +245,7 @@ If you lost track of which ids you proposed, look up each name you sent with `oo
 
 ## Learning and comfort
 
-ootd learns the owner's taste from what they wear, pass over (🔄), ❤️ and skip. You don't have to do anything special: log the truth with `ootd wore`, `ootd like` and `ootd reject`.
+ootd learns the owner's taste from what they wear, pass over (🔄), ❤️ and skip. You don't have to do anything special: propose from that day's `ootd today` (it remembers what it showed, and `wore` learns against it), then log the truth with `ootd wore`, `ootd like` and `ootd reject`. `ootd undo` forgets what a wrong log taught.
 
 - **"I was cold today" / "too warm":** run `ootd feel cold` or `ootd feel warm` and say you'll adjust ("Noted, I'll dress you a bit warmer").
 - **"What have you learned about me?":** run `ootd taste` and relay its `statements` in your own words. If there are none yet, say it needs a couple more weeks of choices.

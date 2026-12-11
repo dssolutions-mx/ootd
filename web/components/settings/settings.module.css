@@ -220,6 +220,15 @@ input.num {
   gap: 1rem;
   min-height: 52px;
 }
+.addRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.addRow :global(.btn) {
+  min-height: 44px;
+  padding: 0 1rem;
+}
 .dayName {
   font-weight: 600;
 }

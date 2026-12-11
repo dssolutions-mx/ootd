@@ -69,6 +69,18 @@ const STATEMENTS = [
     value jsonb not null,
     updated_at timestamptz not null default now()
   )`,
+  // The logged outfit a signal came from, so undoing the outfit (or the like) also forgets what was learned.
+  `alter table feedback add column if not exists outfit_id int`,
+  // One like per outfit, even when two taps race.
+  `create unique index if not exists feedback_liked_once on feedback (outfit_id) where kind = 'liked'`,
+  // What each moment last offered ([{ item_ids, features }], best first): a wear is learned against what was shown.
+  `create table if not exists shown_suggestions (
+    date date,
+    occasion text,
+    suggestions jsonb not null,
+    at timestamptz default now(),
+    primary key (date, occasion)
+  )`,
   // The web app's login throttle: one row, updated under its row lock, so concurrent guesses can't slip past the count.
   `create table if not exists login_throttle (
     id int primary key check (id = 1),

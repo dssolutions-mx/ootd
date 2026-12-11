@@ -8,7 +8,8 @@
 import type { Belief, DateString, FeedbackKind, OutfitFeatures, Preferences } from '../types.ts';
 
 const BONUS_CAP = 0.15; // enough to reorder close calls, never to beat a hard rule
-const RAMP_SIGNALS = 30; // the bonus grows from 0 to full over this many signals
+const RAMP_SIGNALS = 30; // the bonus grows from 0 to full over this many signals (a signal of weight w counts w)
+const EXPLORE_SD = 0.5; // Thompson draws use half the posterior sd: enough to try uncertain tastes, not to reshuffle the top pick daily
 const ITEM_PRIOR: Belief = { mean: 0, precision: 4 }; // sd 0.5: one item shouldn't outweigh a whole style
 const LIKE_WEIGHT = 1;
 const SKIP_WEIGHT = 0.5; // "not this piece today" is a mild signal: one skip isn't hatred
@@ -87,7 +88,7 @@ export function emptyPreferences(now: string = new Date().toISOString()): Prefer
  *                                                       Sherman–Morrison inverse of the rank-1 Hessian, so many
  *                                                       inputs moving at once don't overshoot)
  *   τ_i ← τ_i + c·x_i²                                  (diagonal of the new Hessian)
- * `weight` scales the likelihood (0.5 = half a comparison). Inputs with x_i = 0 are untouched.
+ * `weight` scales the likelihood (0.5 = half a comparison) and counts `weight` toward `signals`. Inputs with x_i = 0 are untouched.
  */
 function observe(prefs: Preferences, x: Record<Table, Record<string, number>>, weight: number): Preferences {
   const terms = (['weights', 'items'] as const).flatMap((table) =>
@@ -104,7 +105,7 @@ function observe(prefs: Preferences, x: Record<Table, Record<string, number>>, w
   const p = 1 / (1 + Math.exp(-z));
   const c = weight * p * (1 - p);
   const k = (weight * (1 - p)) / (1 + c * s2);
-  const next = { ...prefs, weights: { ...prefs.weights }, items: { ...prefs.items }, signals: prefs.signals + 1 };
+  const next = { ...prefs, weights: { ...prefs.weights }, items: { ...prefs.items }, signals: prefs.signals + weight };
   for (const t of terms) next[t.table][t.key] = { mean: t.b.mean + (k * t.v) / t.b.precision, precision: t.b.precision + c * t.v * t.v };
   return next;
 }
@@ -170,7 +171,7 @@ function normal(key: string): number {
 /**
  * The composer's `bonus(features, itemIds)`: BONUS_CAP · min(1, signals/30) · tanh(w·x + Σ item biases), so
  * |bonus| ≤ 0.15. Undefined before any signal (day one is the rules alone). With `explore` (default), weights
- * are a Thompson sample from N(mean, 1/precision), keyed by `seed` (the app passes `${date}:${occasion}`):
+ * are a tempered Thompson sample from N(mean, (0.5 sd)²), keyed by `seed` (the app passes `${date}:${occasion}`):
  * same seed, same draws. Without it, the means.
  */
 export function preferenceBonus(
@@ -182,7 +183,7 @@ export function preferenceBonus(
   const explore = opts.explore ?? true;
   const draw = (table: Table, key: string) => {
     const b = belief(prefs, table, key);
-    return explore ? b.mean + normal(`${opts.seed ?? ''}|${table}|${key}`) / Math.sqrt(b.precision) : b.mean;
+    return explore ? b.mean + (EXPLORE_SD * normal(`${opts.seed ?? ''}|${table}|${key}`)) / Math.sqrt(b.precision) : b.mean;
   };
   const w = Object.fromEntries(FEATURE_NAMES.map((n) => [n, draw('weights', n)]));
   const bias = new Map<number, number>(); // drawn on first use; per-key seeding keeps it the same as drawing all upfront

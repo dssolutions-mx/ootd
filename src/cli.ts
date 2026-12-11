@@ -10,11 +10,11 @@ import { DEFAULT_SETTINGS, SAMPLE_ITEMS } from './core/defaults.ts';
 import { mergeSettings } from './core/settings.ts';
 import { ootdHome } from './core/paths.ts';
 import * as repo from './core/repo.ts';
-import { addDays, buildReport, isDirty, momentsFor, occasionFor, todayIn, washLimitFor } from './core/rules.ts';
+import { addDays, buildReport, isDirty, momentsFor, todayIn, washLimitFor } from './core/rules.ts';
 import { migrate } from './core/schema.ts';
 import { explainPreferences } from './core/learn.ts';
 import { loadPreferences } from './core/learn-store.ts';
-import { feel, likeWorn, logWear, pickMoment, planDay, rejectPair, skipPiece } from './core/wear.ts';
+import { dayMoments, feel, likeWorn, logWear, planDay, rejectPair, rememberShown, skipPiece, unlogWear } from './core/wear.ts';
 import { parseDate, parseId, parseItemPatch, parseJson, parseMoments, parseNewItem, parseSettingValue } from './core/validate.ts';
 import { CATEGORIES } from './types.ts';
 import type { Category, Db, PhotoStore, Settings, Swatch } from './types.ts';
@@ -31,7 +31,7 @@ Usage: ootd <command> [args] [--pretty]
   show <id>  ·  photo <id>
   today [--date YYYY-MM-DD] [--occasion <o>]   the day's moments, each with its best outfits
   day [--add <o>] [--remove <o>] [--set a,b,c] [--reset] [--date]   today's moments (gym, office, dinner…)
-  wore <id...> [--occasion <o>] [--date YYYY-MM-DD] [--liked]
+  wore <id...> [--occasion <o>] [--date YYYY-MM-DD] [--liked]   --occasion is required on a day with several moments
   feel cold|warm                        tune how warmly ootd dresses you
   taste                                 what ootd has learned about your taste
   undo [<outfit-id>]  ·  like [<outfit-id>]
@@ -189,43 +189,44 @@ const commands: Record<string, (c: Ctx) => Promise<unknown>> = {
 
   async today({ db, settings, flags, today }) {
     const date = flags.date ? parseDate(flags.date) : today;
-    return planDay(db, settings, { date, occasions: flags.occasion ? parseMoments('--occasion', flags.occasion) : undefined });
+    const day = await planDay(db, settings, { date, occasions: flags.occasion ? parseMoments('--occasion', flags.occasion) : undefined });
+    if (date === today) await rememberShown(db, date, day); // what wore learns against
+    return day;
   },
 
   async day({ db, settings, flags, today }) {
     const date = flags.date ? parseDate(flags.date) : today;
-    const current = (await repo.getDayPlan(db, date)) ?? momentsFor(date, settings);
-    let next: string[] | null = current;
-    if (flags.reset) next = null;
-    else if (flags.set) next = parseMoments('--set', flags.set.split(','));
-    else {
-      if (flags.add) next = parseMoments('day', [...current, ...parseMoments('--add', flags.add)]);
-      if (flags.remove) {
-        const gone = parseMoments('--remove', flags.remove)[0]!;
-        if (!current.includes(gone)) throw new Error(`${gone} isn't one of the day's moments (${current.join(', ')})`);
-        next = current.filter((o) => o !== gone);
-        if (!next.length) throw new Error('a day needs at least one moment; use --reset to go back to the routine');
-      }
+    const routine = momentsFor(date, settings);
+    const current = await dayMoments(db, settings, date);
+    let next = flags.reset ? routine : flags.set ? parseMoments('--set', flags.set.split(',')) : current;
+    if (flags.add) next = parseMoments('day', [...next, ...parseMoments('--add', flags.add)]);
+    if (flags.remove) {
+      const gone = parseMoments('--remove', flags.remove)[0]!;
+      if (!next.includes(gone)) throw new Error(`${gone} isn't one of the day's moments (${next.join(', ')})`);
+      const logged = await repo.listOutfits(db, { since: date, until: date });
+      if (logged.some((o) => o.occasion === gone)) throw new Error(`an outfit is logged for ${gone} on ${date}: change it first (ootd undo <outfit-id>), then remove the moment`);
+      next = next.filter((o) => o !== gone);
+      if (!next.length) throw new Error('a day needs at least one moment; use --reset to go back to the routine');
     }
-    if (next !== current) await repo.setDayPlan(db, date, next);
-    const occasions = (await repo.getDayPlan(db, date)) ?? momentsFor(date, settings);
-    return { date, occasions, custom: (await repo.getDayPlan(db, date)) !== null };
+    // The routine itself is no override: `custom` then agrees with what `today` says.
+    if (next !== current) await repo.setDayPlan(db, date, next.join() === routine.join() ? null : next);
+    const stored = await repo.getDayPlan(db, date);
+    return { date, occasions: stored ?? routine, custom: stored !== null };
   },
 
   async wore({ db, settings, flags, args, today }) {
     const ids = args.map(parseId);
     const date = flags.date ? parseDate(flags.date) : today;
-    // Which moment: the one named, else the first one of the day not logged yet.
-    const occasion = flags.occasion
-      ? parseMoments('--occasion', flags.occasion)[0]!
-      : (pickMoment(await planDay(db, settings, { date }))?.occasion ?? occasionFor(date, settings));
+    const moments = await dayMoments(db, settings, date);
+    if (!flags.occasion && moments.length > 1) throw new Error(`which moment? this day has ${moments.join(', ')}: pass --occasion <one of ${moments.join(', ')}>`);
+    const occasion = flags.occasion ? parseMoments('--occasion', flags.occasion)[0]! : moments[0]!;
     return logWear(db, settings, { date, today, occasion, item_ids: ids, liked: Boolean(flags.liked) });
   },
 
   async undo({ db, args }) {
     const target = args[0] ? await repo.getOutfit(db, parseId(args[0])) : await repo.latestOutfit(db);
     if (!target) throw new Error(args[0] ? `no outfit with id ${args[0]}` : 'nothing to undo');
-    return { removed: await repo.deleteOutfit(db, target.id) };
+    return { removed: await unlogWear(db, target.id) };
   },
 
   async reject({ db, args, today }) {

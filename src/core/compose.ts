@@ -63,7 +63,7 @@ function formalityScore(fs: number[], range: TodayPlan['formality']): number {
 
 function evaluate(pieces: Piece[], plan: TodayPlan): Scored {
   const color = outfitColorScore(pieces.map((p) => p.palette));
-  const rotation = pieces.reduce((s, p) => s + p.rotation, 0) / pieces.length;
+  const rotation = pieces.length ? pieces.reduce((s, p) => s + p.rotation, 0) / pieces.length : 0; // 0, not NaN: features must stay finite
   const formality = formalityScore(
     pieces.map((p) => p.c.formality),
     plan.formality,
@@ -100,7 +100,7 @@ function features(o: Scored): OutfitFeatures {
     tonal: mains.length >= 2 && mains.every((m) => m.oklch[1] >= 0.03 && hueGap(m.oklch[2], mains[0]!.oklch[2]) <= 30),
     neutral_only: swatches.length > 0 && hues.length === 0,
     contrast: upper !== undefined && lower !== undefined ? r3(Math.abs(upper - lower)) : 0,
-    formality_mean: r3(o.pieces.reduce((s, p) => s + p.c.formality, 0) / o.pieces.length),
+    formality_mean: o.pieces.length ? r3(o.pieces.reduce((s, p) => s + p.c.formality, 0) / o.pieces.length) : 0,
     bold_patterns: o.pieces.filter((p) => BOLD.has(p.c.pattern)).length,
     families: [...new Set(swatches.map((s) => s.family))].sort(),
   };

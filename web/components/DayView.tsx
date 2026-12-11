@@ -88,6 +88,7 @@ export function DayView({ moments, occasions, pieces, overdueAfter, editable, cu
     start(async () => {
       refocus.current = true;
       const res = await removeMoment(occasion);
+      if (!res.ok) refocus.current = false; // nothing was removed: don't steal focus on the next change
       toast(res.ok ? { message: `${capitalize(occasion)} is off today.`, action: undoTo(occasions) } : { message: res.error });
     });
 
@@ -105,7 +106,7 @@ export function DayView({ moments, occasions, pieces, overdueAfter, editable, cu
       <nav ref={strip} className="day-strip" aria-label="Today’s moments">
         <ol className="moment-chips">
           {moments.map((m, n) => (
-            <li key={m.occasion} className="moment-chip" data-state={states[n]}>
+            <li key={m.occasion} className="moment-chip" data-state={states[n]} data-occasion={m.occasion}>
               <a href={`#${sectionId(n)}`} onClick={(e) => jump(e, n)} aria-current={states[n] === 'next' ? 'step' : undefined}>
                 {states[n] === 'logged' && <CheckIcon />}
                 {capitalize(m.occasion)}
