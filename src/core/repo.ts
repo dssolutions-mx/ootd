@@ -1,0 +1,237 @@
+import type { Category, DateString, Db, Item, ItemPatch, NewItem, Outfit, Rejection, Settings, Weather } from '../types.ts';
+
+// Both drivers must return identical shapes, so dates, timestamps and counts are normalized in SQL.
+// jsonb params are always sent as JSON text: node-postgres (Neon) would turn a JS array into a PG array literal.
+const day = (col: string) => `to_char(${col}, 'YYYY-MM-DD')`;
+const iso = (col: string) => `to_char(${col} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+
+const ITEM_SELECT = `
+  select i.id, i.name, i.category, i.subcategory, i.colors, i.pattern, i.formality, i.warmth, i.seasons,
+         i.wears_before_wash, i.wears_since_wash, i.status, i.photo_pathname, i.notes,
+         ${iso('i.created_at')} as created_at,
+         ${day('w.last_worn_on')} as last_worn_on, coalesce(w.wear_count, 0)::int as wear_count
+  from items i
+  left join (
+    select oi.item_id, max(o.worn_on) as last_worn_on, count(*) as wear_count
+    from outfit_items oi join outfits o on o.id = oi.outfit_id
+    group by oi.item_id
+  ) w on w.item_id = i.id`;
+
+const ITEM_IDS = `coalesce((select array_agg(oi.item_id order by oi.item_id) from outfit_items oi where oi.outfit_id = o.id), '{}')`;
+/** Columns of an Outfit from a row aliased `o`. */
+const outfitCols = (itemIds = ITEM_IDS) =>
+  `o.id, ${day('o.worn_on')} as worn_on, o.occasion, o.weather, o.liked, ${itemIds} as item_ids, ${iso('o.created_at')} as created_at`;
+
+const ITEM_COLUMNS = new Set([
+  'name', 'category', 'subcategory', 'colors', 'pattern', 'formality', 'warmth', 'seasons',
+  'wears_before_wash', 'notes', 'status', 'wears_since_wash', 'photo_pathname',
+]);
+
+// ---- settings ----
+
+export async function getStoredSettings(db: Db): Promise<Partial<Settings>> {
+  const rows = await db.query<{ key: string; value: unknown }>('select key, value from settings');
+  return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+}
+
+export async function setSetting(db: Db, key: string, value: unknown): Promise<void> {
+  await db.query(
+    'insert into settings (key, value) values ($1, $2::jsonb) on conflict (key) do update set value = excluded.value',
+    [key, JSON.stringify(value)],
+  );
+}
+
+// ---- items ----
+
+export function listItems(
+  db: Db,
+  opts: { status?: 'active' | 'retired' | 'all'; category?: Category } = {},
+): Promise<Item[]> {
+  return db.query<Item>(
+    `${ITEM_SELECT}
+     where ($1::text = 'all' or i.status = $1::text) and ($2::text is null or i.category = $2::text)
+     order by i.category, i.name, i.id`,
+    [opts.status ?? 'active', opts.category ?? null],
+  );
+}
+
+export async function getItem(db: Db, id: number): Promise<Item | null> {
+  const [item] = await db.query<Item>(`${ITEM_SELECT} where i.id = $1`, [id]);
+  return item ?? null;
+}
+
+/**
+ * Deletes an item that has never been worn (a mistake or a sample), with its rejections, in one statement.
+ * Returns null when the item doesn't exist or has wear history (retire those instead, to keep the history).
+ */
+export async function deleteUnwornItem(db: Db, id: number): Promise<Item | null> {
+  const item = await getItem(db, id);
+  if (!item || item.wear_count > 0) return null;
+  const rows = await db.query<{ id: number }>(
+    `with r as (delete from rejections where item_a = $1 or item_b = $1)
+     delete from items i where i.id = $1 and not exists (select 1 from outfit_items oi where oi.item_id = $1)
+     returning i.id`,
+    [id],
+  );
+  return rows.length ? item : null;
+}
+
+/** Case-insensitive substring match on name, subcategory, notes and colors; active items first. */
+export function findItems(db: Db, text: string): Promise<Item[]> {
+  const pattern = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
+  return db.query<Item>(
+    `${ITEM_SELECT}
+     where i.name ilike $1 or i.subcategory ilike $1 or i.notes ilike $1
+        or exists (select 1 from unnest(i.colors) c where c ilike $1)
+     order by i.status = 'active' desc, i.category, i.name, i.id`,
+    [pattern],
+  );
+}
+
+export async function insertItem(db: Db, item: NewItem & { wears_before_wash: number | null }): Promise<Item> {
+  const [row] = await db.query<{ id: number }>(
+    `insert into items (name, category, subcategory, colors, pattern, formality, warmth, seasons, wears_before_wash, notes)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
+    [
+      item.name, item.category, item.subcategory, item.colors, item.pattern ?? 'solid',
+      item.formality, item.warmth, item.seasons ?? [], item.wears_before_wash, item.notes ?? null,
+    ],
+  );
+  return (await getItem(db, row!.id))!;
+}
+
+/** Changes only the keys present in `patch` (undefined = leave as is, null = clear). */
+export async function updateItem(
+  db: Db,
+  id: number,
+  patch: ItemPatch & { photo_pathname?: string | null },
+): Promise<Item> {
+  const entries = Object.entries(patch).filter(([, v]) => v !== undefined);
+  // Keys become column names in the SQL, so only known columns get through.
+  for (const [key] of entries) if (!ITEM_COLUMNS.has(key)) throw new Error(`unknown item field: ${key}`);
+  if (entries.length) {
+    await db.query(
+      `update items set ${entries.map(([key], n) => `${key} = $${n + 2}`).join(', ')} where id = $1`,
+      [id, ...entries.map(([, v]) => v)],
+    );
+  }
+  const item = await getItem(db, id);
+  if (!item) throw new Error(`item ${id} not found`);
+  return item;
+}
+
+// ---- outfits ----
+
+/** Newest first. `since`/`until` are inclusive. */
+export function listOutfits(db: Db, opts: { since?: DateString; until?: DateString } = {}): Promise<Outfit[]> {
+  return db.query<Outfit>(
+    `select ${outfitCols()} from outfits o
+     where ($1::date is null or o.worn_on >= $1::date) and ($2::date is null or o.worn_on <= $2::date)
+     order by o.worn_on desc, o.id desc`,
+    [opts.since ?? null, opts.until ?? null],
+  );
+}
+
+export async function getOutfit(db: Db, id: number): Promise<Outfit | null> {
+  const [outfit] = await db.query<Outfit>(`select ${outfitCols()} from outfits o where o.id = $1`, [id]);
+  return outfit ?? null;
+}
+
+/** The most recently logged outfit (highest id), which is what `undo` and `like` act on by default. */
+export async function latestOutfit(db: Db): Promise<Outfit | null> {
+  const [outfit] = await db.query<Outfit>(`select ${outfitCols()} from outfits o order by o.id desc limit 1`);
+  return outfit ?? null;
+}
+
+/** Logs the outfit, its items and their wash counts in one atomic statement. */
+export async function insertOutfit(
+  db: Db,
+  o: { worn_on: DateString; occasion: string; weather: Weather | null; liked: boolean; item_ids: number[] },
+): Promise<Outfit> {
+  // CTEs share one snapshot, so the new outfit_items are read from new_oi's RETURNING, not the table.
+  const [outfit] = await db.query<Outfit>(
+    `with new_o as (
+       insert into outfits (worn_on, occasion, weather, liked) values ($1, $2, $3::jsonb, $4) returning *
+     ), new_oi as (
+       insert into outfit_items (outfit_id, item_id)
+       select distinct new_o.id, x from new_o, unnest($5::int[]) x
+       returning item_id
+     ), washed as (
+       update items set wears_since_wash = wears_since_wash + 1 where id = any($5::int[]) returning id
+     )
+     select ${outfitCols(`coalesce((select array_agg(item_id order by item_id) from new_oi), '{}')`)} from new_o o`,
+    [o.worn_on, o.occasion, o.weather && JSON.stringify(o.weather), o.liked, o.item_ids],
+  );
+  return outfit!;
+}
+
+/** Deletes the outfit and gives its items one wear back (never below 0), in one atomic statement. */
+export async function deleteOutfit(db: Db, id: number): Promise<Outfit | null> {
+  // The statement snapshot still sees the outfit_items rows the cascade removes, so item_ids survive.
+  const [outfit] = await db.query<Outfit>(
+    `with gone as (
+       delete from outfits where id = $1 returning *
+     ), unwashed as (
+       update items set wears_since_wash = greatest(wears_since_wash - 1, 0)
+       where id in (select item_id from outfit_items where outfit_id = $1)
+       returning id
+     )
+     select ${outfitCols()} from gone o`,
+    [id],
+  );
+  return outfit ?? null;
+}
+
+export async function setOutfitLiked(db: Db, id: number, liked: boolean): Promise<Outfit> {
+  const [outfit] = await db.query<Outfit>(
+    `with changed as (update outfits set liked = $2 where id = $1 returning *) select ${outfitCols()} from changed o`,
+    [id, liked],
+  );
+  if (!outfit) throw new Error(`outfit ${id} not found`);
+  return outfit;
+}
+
+// ---- rejections ----
+
+const REJECTION_COLS = `id, item_a, item_b, ${day('rejected_on')} as rejected_on`;
+
+export async function insertRejection(
+  db: Db,
+  r: { item_a: number; item_b: number | null; rejected_on: DateString },
+): Promise<Rejection> {
+  const [rejection] = await db.query<Rejection>(
+    `insert into rejections (item_a, item_b, rejected_on) values ($1, $2, $3) returning ${REJECTION_COLS}`,
+    [r.item_a, r.item_b, r.rejected_on],
+  );
+  return rejection!;
+}
+
+export function listRejections(db: Db): Promise<Rejection[]> {
+  return db.query<Rejection>(`select ${REJECTION_COLS} from rejections order by id`);
+}
+
+// ---- laundry & wear log ----
+
+/** Sets wears_since_wash to 0 for the given items (all items when none are given); returns how many rows matched. */
+export async function resetWash(db: Db, ids?: number[]): Promise<number> {
+  const [row] = await db.query<{ n: number }>(
+    `with reset as (
+       update items set wears_since_wash = 0 where $1::int[] is null or id = any($1::int[]) returning 1
+     ) select count(*)::int as n from reset`,
+    [ids?.length ? ids : null],
+  );
+  return row!.n;
+}
+
+/** Dates the item was worn, newest first. */
+export async function recentWears(db: Db, itemId: number, limit = 10): Promise<DateString[]> {
+  const rows = await db.query<{ worn_on: DateString }>(
+    `select ${day('o.worn_on')} as worn_on
+     from outfits o join outfit_items oi on oi.outfit_id = o.id
+     where oi.item_id = $1
+     order by o.worn_on desc, o.id desc
+     limit $2`,
+    [itemId, limit],
+  );
+  return rows.map((r) => r.worn_on);
+}

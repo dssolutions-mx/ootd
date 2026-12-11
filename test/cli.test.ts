@@ -1,0 +1,148 @@
+// End-to-end: drives the real CLI in a subprocess against a throwaway local-mode home.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { after, before, describe, test } from 'node:test';
+import sharp from 'sharp';
+import type { Item, Outfit, Report, Settings, TodayPlan } from '../src/types.ts';
+
+const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
+let home: string;
+
+function ootd(...args: string[]): { code: number; out: any } {
+  const env: NodeJS.ProcessEnv = { ...process.env, OOTD_HOME: home };
+  delete env.DATABASE_URL;
+  delete env.BLOB_READ_WRITE_TOKEN;
+  const res = spawnSync(process.execPath, [CLI, ...args], { env, cwd: home, encoding: 'utf8' });
+  assert.equal(res.stderr.replace(/.*ExperimentalWarning.*\n?/g, ''), '', `stderr for ${args.join(' ')}`);
+  return { code: res.status ?? -1, out: JSON.parse(res.stdout) };
+}
+
+function ok(...args: string[]) {
+  const { code, out } = ootd(...args);
+  assert.equal(code, 0, `ootd ${args.join(' ')} failed: ${JSON.stringify(out)}`);
+  return out;
+}
+
+function fails(pattern: RegExp, ...args: string[]) {
+  const { code, out } = ootd(...args);
+  assert.equal(code, 1, `expected ootd ${args.join(' ')} to fail`);
+  assert.match(out.error, pattern);
+}
+
+const pick = (plan: TodayPlan) => [plan.slots.top[0]!.id, plan.slots.bottom[0]!.id, plan.slots.shoes[0]!.id];
+
+describe('ootd CLI (local mode)', () => {
+  before(() => {
+    home = mkdtempSync(join(tmpdir(), 'ootd-cli-'));
+  });
+  after(() => rmSync(home, { recursive: true, force: true }));
+
+  test('asks for init before anything else', () => fails(/run ootd init/, 'list'));
+
+  test('init --sample creates a usable closet', () => {
+    const out = ok('init', '--sample');
+    assert.equal(out.db, 'pglite');
+    assert.equal(out.photos, 'local');
+    assert.ok(out.sample_items >= 15);
+    fails(/empty closet/, 'init', '--sample');
+    ok('init'); // idempotent
+  });
+
+  test('today → wore → rotation → undo', () => {
+    const plan: TodayPlan = ok('today', '--date', '2026-12-10', '--occasion', 'casual');
+    assert.equal(plan.occasion, 'casual');
+    assert.equal(plan.weather, null); // no city set
+    const ids = pick(plan);
+
+    const worn = ok('wore', ...ids.map(String), '--date', '2026-12-10', '--occasion', 'casual');
+    assert.deepEqual([...worn.outfit.item_ids].sort(), [...ids].sort());
+    assert.deepEqual(worn.warnings, []);
+
+    const next: TodayPlan = ok('today', '--date', '2026-12-11', '--occasion', 'casual');
+    assert.notEqual(next.slots.top[0]?.id, ids[0], "yesterday's top should not lead the next day");
+
+    const repeat = ok('wore', ...ids.map(String), '--date', '2026-12-12');
+    assert.ok(repeat.warnings.some((w: string) => /same|repeat|already/i.test(w)), JSON.stringify(repeat.warnings));
+
+    const undone = ok('undo');
+    assert.equal(undone.removed.id, repeat.outfit.id);
+    const history: Outfit[] = ok('history', '--days', '3650');
+    assert.equal(history.length, 1);
+  });
+
+  test('reject pairs show up in the plan', () => {
+    const plan: TodayPlan = ok('today', '--date', '2026-12-13');
+    const [a, b] = [plan.slots.top[0]!.id, plan.slots.bottom[0]!.id];
+    ok('reject', String(a), String(b));
+    const after: TodayPlan = ok('today', '--date', '2026-12-13');
+    assert.ok(after.avoid_pairs.some(([x, y]) => x === Math.min(a, b) && y === Math.max(a, b)));
+  });
+
+  test('laundry counts and resets', () => {
+    const before: Item[] = ok('list');
+    assert.ok(before.some((i) => i.wears_since_wash > 0));
+    assert.ok(ok('laundry-done').reset >= before.length);
+    assert.ok((ok('list') as Item[]).every((i) => i.wears_since_wash === 0));
+  });
+
+  test('add validates agent input', () => {
+    fails(/needs --data/, 'add');
+    fails(/not valid JSON/, 'add', '--data', '{oops');
+    fails(/missing required field: colors/, 'add', '--data', '{"name":"x","category":"top","subcategory":"tee","formality":2,"warmth":2}');
+    fails(/category must be one of/, 'add', '--data', '{"name":"x","category":"hat","subcategory":"cap","colors":["red"],"formality":2,"warmth":2}');
+    fails(/formality must be an integer/, 'add', '--data', '{"name":"x","category":"top","subcategory":"tee","colors":["red"],"formality":9,"warmth":2}');
+    fails(/unknown field/, 'add', '--data', '{"name":"x","category":"top","subcategory":"tee","colors":["red"],"formality":2,"warmth":2,"size":"M"}');
+  });
+
+  test('add with a photo, then show and photo', async () => {
+    const photo = join(home, 'shirt.png');
+    await sharp({ create: { width: 2400, height: 1600, channels: 3, background: '#1f3a5f' } }).png().toFile(photo);
+    const item: Item = ok('add', '--photo', photo, '--data', JSON.stringify({ name: 'navy oxford shirt', category: 'top', subcategory: 'Shirt', colors: ['Navy'], formality: 3, warmth: 2 }));
+    assert.equal(item.subcategory, 'shirt');
+    assert.deepEqual(item.colors, ['navy']);
+    assert.equal(item.wears_before_wash, 1); // from wash_defaults.shirt
+    assert.ok(item.photo_pathname);
+    const { url } = ok('photo', String(item.id));
+    assert.ok(existsSync(url), url);
+    const meta = await sharp(url).metadata();
+    assert.equal(Math.max(meta.width!, meta.height!), 1024);
+    assert.equal(ok('show', String(item.id)).item.id, item.id);
+    assert.ok((ok('find', 'oxford') as Item[]).some((i) => i.id === item.id));
+  });
+
+  test('wore rejects unknown and retired items', () => {
+    fails(/99999/, 'wore', '99999');
+    const [first] = ok('list') as Item[];
+    ok('retire', String(first!.id));
+    fails(/retired/, 'wore', String(first!.id));
+  });
+
+  test('delete removes only never-worn items', () => {
+    const items: Item[] = ok('list');
+    const worn = items.find((i) => i.wear_count > 0)!;
+    const unworn = items.filter((i) => i.wear_count === 0).slice(0, 2);
+    fails(/use ootd retire/, 'delete', String(unworn[0]!.id), String(worn.id));
+    assert.ok(ok('show', String(unworn[0]!.id)).item, 'nothing deleted when one id is refused');
+    const { deleted } = ok('delete', ...unworn.map((i) => String(i.id)));
+    assert.deepEqual(deleted.map((i: Item) => i.id), unworn.map((i) => i.id));
+    fails(/no item with id/, 'show', String(unworn[0]!.id));
+  });
+
+  test('report and settings', () => {
+    const report: Report = ok('report', '--days', '60');
+    assert.ok(report.totals.active > 0);
+    const settings: Settings = ok('settings', 'set', 'repeat_window_days', '14');
+    assert.equal(settings.repeat_window_days, 14);
+    const routine: Settings = ok('settings', 'set', 'routine', '{"sat":"gym"}');
+    assert.equal(routine.routine.sat, 'gym');
+    assert.equal(routine.routine.mon, 'office', 'partial update keeps the rest');
+    fails(/unknown setting/, 'settings', 'set', 'nope', '1');
+    fails(/must be a JSON number/, 'settings', 'set', 'repeat_window_days', '"soon"');
+    fails(/--date must be a real date/, 'today', '--date', '2026-02-31');
+    fails(/unknown command/, 'dance');
+  });
+});

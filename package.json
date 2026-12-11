@@ -1,0 +1,46 @@
+{
+  "name": "ootd",
+  "version": "0.1.0",
+  "description": "Give your AI agent your closet. It picks your outfit every morning, tracks what you wore, and rotates the clothes you forgot you had.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "ootd": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "node src/cli.ts",
+    "test": "node --test 'test/**/*.test.ts'",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "keywords": [
+    "outfit",
+    "wardrobe",
+    "closet",
+    "ootd",
+    "ai-agent",
+    "grok",
+    "agent-skill",
+    "cli"
+  ],
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@neondatabase/serverless": "^1.2.2",
+    "@vercel/blob": "^2.9.0",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}
