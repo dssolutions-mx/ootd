@@ -198,12 +198,13 @@ test('gym → office: pieces from the gym are excluded, shoes and accessories ex
   assert.deepEqual(p.excluded, { dirty: 0, season: 0, warmth: 0, formality: 0, rejected_today: 0 });
 });
 
-test('planToday carry: carried pieces stay past the slot cap and yesterday’s rule, but not past the hard rules', () => {
+test('planToday carry: a carried piece stays despite yesterday’s rule, but not past the hard rules', () => {
   const tops = Array.from({ length: 14 }, (_, i) => item(i + 1, { last_worn_on: null }));
   const outfits = [outfit('2026-12-09', [14]), outfit('2026-12-09', [13])];
   const dirty = item(20, { wears_since_wash: 3 });
   const p = planToday([...tops, dirty], outfits, [], { date: DATE, occasion: 'dinner', weather: null, settings: S, carry: [14, 20] });
-  assert.ok(ids(p.slots.top).includes(14), 'kept though worn yesterday and past the cap');
+  assert.equal(p.slots.top.length, 13, 'every clean top stays, including ones past the old cap of 12');
+  assert.ok(ids(p.slots.top).includes(14), 'kept though worn yesterday');
   assert.ok(!ids(p.slots.top).includes(13));
   assert.ok(!ids(p.slots.top).includes(20), 'dirty stays out');
 });

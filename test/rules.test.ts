@@ -4,7 +4,6 @@ import { CATEGORIES } from '../src/types.ts';
 import type { Item, NewItem, Outfit, Rejection, Settings, Weather } from '../src/types.ts';
 import { DEFAULT_SETTINGS, SAMPLE_ITEMS } from '../src/core/defaults.ts';
 import {
-  MAX_CANDIDATES_PER_SLOT,
   addDays,
   buildReport,
   daysBetween,
@@ -321,7 +320,7 @@ test('planToday: rain forces outerwear on a warm day', () => {
 test('planToday: no weather means any warmth, outerwear optional', () => {
   const items = [item(1, { warmth: 1 }), item(2, { warmth: 5 }), item(3, { category: 'outerwear' })];
   const p = plan(items, { weather: null });
-  assert.deepEqual(ids(p.slots.top), [1, 2]);
+  assert.deepEqual(ids(p.slots.top).sort((a, b) => a - b), [1, 2]);
   assert.equal(p.need_outerwear, false);
   assert.deepEqual(ids(p.slots.outerwear), [3]);
 });
@@ -376,23 +375,45 @@ test('planToday scores by neglect from the outfits log, never worn first', () =>
   assert.deepEqual([byId.get(3)!.days_since_worn, byId.get(3)!.wears_in_window, byId.get(3)!.score], [10, 4, -10]);
   assert.deepEqual([byId.get(4)!.days_since_worn, byId.get(4)!.wears_in_window, byId.get(4)!.score], [400, 0, N + 29]);
   assert.deepEqual([byId.get(6)!.days_since_worn, byId.get(6)!.wears_in_window, byId.get(6)!.score], [30, 1, 25]);
-  assert.deepEqual(ids(top), [1, 5, 4, 6, 2, 3]);
+  // 1 and 5 share the never-worn score; everything else is strictly less overdue, in this order.
+  assert.deepEqual(ids(top).slice(0, 2).sort((a, b) => a - b), [1, 5]);
+  assert.deepEqual(ids(top).slice(2), [4, 6, 2, 3]);
 });
 
-test('planToday ordering is deterministic: score desc, then id asc, regardless of input order', () => {
+test('planToday ordering follows score, then a date tie-break, whatever the input order', () => {
   const items = Array.from({ length: 8 }, (_, i) => item(i + 1));
   const outfits = [outfit('2026-12-01', [7, 8]), outfit('2026-11-01', [3])];
   const a = plan(items, { outfits });
   const b = plan(items.toReversed(), { outfits: outfits.toReversed() });
   assert.deepEqual(a, b);
-  assert.deepEqual(ids(a.slots.top), [1, 2, 4, 5, 6, 3, 7, 8]);
+  const order = ids(a.slots.top);
+  const at = (id: number) => order.indexOf(id);
+  // Never worn (1, 2, 4, 5, 6) outrank 3 (one wear, 39 days), which outranks 7 and 8 (worn 9 days ago).
+  for (const id of [1, 2, 4, 5, 6]) assert.ok(at(id) < at(3), `${id} before 3`);
+  assert.ok(at(3) < at(7) && at(3) < at(8));
 });
 
-test(`planToday caps each slot at ${MAX_CANDIDATES_PER_SLOT}`, () => {
-  const items = Array.from({ length: 20 }, (_, i) => item(i + 1));
-  const top = plan(items).slots.top;
-  assert.equal(top.length, MAX_CANDIDATES_PER_SLOT);
-  assert.deepEqual(ids(top), Array.from({ length: 12 }, (_, i) => i + 1));
+test('planToday lists every eligible item, including a high id when more than 12 tie', () => {
+  const items = [
+    ...Array.from({ length: 20 }, (_, i) => item(i + 1)),
+    item(76, { name: 'all saints quarter zip' }),
+    item(77, { wears_since_wash: 3 }),
+  ];
+  const top = plan(items, { occasion: 'dinner' }).slots.top;
+  assert.equal(top.length, 21);
+  assert.ok(ids(top).includes(76), 'a high id is not cut off when every score ties');
+  assert.ok(!ids(top).includes(77), 'dirty still stays out');
+  assert.deepEqual([...ids(top)].sort((a, b) => a - b), [...Array.from({ length: 20 }, (_, i) => i + 1), 76]);
+});
+
+test('planToday tie order is stable for a date and changes across dates', () => {
+  const items = Array.from({ length: 16 }, (_, i) => item(i + 1));
+  const on = (date: string) => ids(plan(items, { date }).slots.top);
+  const day = on(DATE);
+  assert.deepEqual(day, on(DATE));
+  assert.deepEqual(day, ids(plan(items.toReversed(), { date: DATE }).slots.top));
+  assert.notDeepEqual(day, on('2026-12-11'));
+  assert.notDeepEqual(day, items.map((i) => i.id), 'ties do not always fall out by ascending id');
 });
 
 test('planToday: recent outfits are [date − repeat_window_days, date)', () => {

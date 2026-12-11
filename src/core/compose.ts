@@ -8,7 +8,9 @@ const LIKED_BONUS = 0.05;
 const CARRY_BONUS = 0.03; // per piece kept from the day's previous moment: fewer changes win close calls
 const MAX_CHANGES = 2; // office → dinner: swap or add at most this many pieces
 const MAX_LEARNED_BONUS = 0.15; // the learned bonus reorders close calls, never outweighs the rules
-const BASE_BEAM = 30; // best top+bottom / one-piece bases kept before adding shoes (12×12 tops×bottoms → 30)
+const BASE_BEAM = 30; // best top+bottom / one-piece bases kept before adding shoes
+/** How many pieces per slot the search considers. Pick lists (TodayPlan.slots) are not capped. */
+export const MAX_CANDIDATES_PER_SLOT = 12;
 const SHOES_PER_BASE = 3;
 const BOLD = new Set(['stripe', 'check', 'print']); // 'texture' reads as solid
 const BELTED_BOTTOMS = /jeans|chinos|trousers|shorts/;
@@ -106,13 +108,22 @@ function features(o: Scored): OutfitFeatures {
   };
 }
 
-/** Rotation 0..1: candidate scores (higher = more overdue) normalized across the plan's core slots. */
-function rotationIn(plan: TodayPlan): (c: Candidate) => number {
+/** Rotation 0..1: candidate scores (higher = more overdue) normalized across `candidates`. */
+function rotationScale(candidates: Candidate[]): (c: Candidate) => number {
   // Negative scores (worn yesterday) count as 0 so one outlier doesn't flatten everyone else.
-  const raw = CORE.flatMap((s) => plan.slots[s]).map((c) => Math.max(0, c.score));
+  const raw = candidates.map((c) => Math.max(0, c.score));
   const lo = Math.min(...raw);
   const hi = Math.max(...raw);
   return (c) => (hi > lo ? (Math.max(0, c.score) - lo) / (hi - lo) : 1);
+}
+
+/** The head of an already-ranked slot, plus any carried piece the cap would have dropped. */
+function cappedForSearch(list: Candidate[], carry: ReadonlySet<number>): Candidate[] {
+  const head = list.slice(0, MAX_CANDIDATES_PER_SLOT);
+  if (carry.size === 0 || list.length <= head.length) return head;
+  const seen = new Set(head.map((c) => c.id));
+  for (const c of list) if (carry.has(c.id) && !seen.has(c.id)) head.push(c);
+  return head;
 }
 
 const byOrder = (a: Piece, b: Piece) => ORDER[a.slot] - ORDER[b.slot];
@@ -122,7 +133,7 @@ const byOrder = (a: Piece, b: Piece) => ORDER[a.slot] - ORDER[b.slot];
  * Accessories are left out, as in scoring; pieces missing from the plan count as least overdue.
  */
 export function featuresOf(plan: TodayPlan, itemIds: number[], items: Item[]): OutfitFeatures {
-  const rotation = rotationIn(plan);
+  const rotation = rotationScale(CORE.flatMap((s) => plan.slots[s]));
   const inPlan = new Map(CORE.flatMap((s) => plan.slots[s].map((c) => [c.id, c] as const)));
   const pieces = items
     .filter((i) => itemIds.includes(i.id) && CORE.includes(i.category))
@@ -192,16 +203,26 @@ export function composeOutfits(
 ): Suggestion[] {
   const count = opts.count ?? 3;
   const { slots } = plan;
-
-  const rotation = rotationIn(plan);
+  const carryIds = new Set(opts.carry?.item_ids ?? []);
+  const take = (list: Candidate[]) => cappedForSearch(list, carryIds);
+  const search = {
+    top: take(slots.top),
+    bottom: take(slots.bottom),
+    one_piece: take(slots.one_piece),
+    outerwear: take(slots.outerwear),
+    shoes: take(slots.shoes),
+    belt: take(slots.accessory.filter((c) => c.subcategory.toLowerCase().includes('belt'))),
+  };
+  // Scale rotation across the pieces the search can actually use, so a long pick list doesn't flatten it.
+  const rotation = rotationScale([...search.top, ...search.bottom, ...search.one_piece, ...search.outerwear, ...search.shoes]);
   const piece = (slot: Category) => (c: Candidate): Piece => ({ c, slot, palette: paletteOf(c), rotation: rotation(c) });
   const [tops, bottoms, onePieces, outer, shoes, belts] = [
-    slots.top.map(piece('top')),
-    slots.bottom.map(piece('bottom')),
-    slots.one_piece.map(piece('one_piece')),
-    slots.outerwear.map(piece('outerwear')),
-    slots.shoes.map(piece('shoes')),
-    slots.accessory.filter((c) => c.subcategory.toLowerCase().includes('belt')).map(piece('accessory')),
+    search.top.map(piece('top')),
+    search.bottom.map(piece('bottom')),
+    search.one_piece.map(piece('one_piece')),
+    search.outerwear.map(piece('outerwear')),
+    search.shoes.map(piece('shoes')),
+    search.belt.map(piece('accessory')),
   ];
 
   const avoid = new Set(plan.avoid_pairs.map(([a, b]) => keyOf([a, b])));

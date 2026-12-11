@@ -16,7 +16,6 @@ import type {
   Weekday,
 } from '../types.ts';
 
-export const MAX_CANDIDATES_PER_SLOT = 12;
 const WEAR_PENALTY = 5; // score lost per wear inside neglect_window_days
 const NEVER_WORN_BONUS = 30; // never worn scores neglect_window_days + 30
 const YESTERDAY_PENALTY = 1000; // only used when every candidate in a slot was worn yesterday
@@ -141,6 +140,14 @@ function wearStats(outfits: Outfit[], date: DateString, windowDays: number) {
   return { last, count: new Map([...days].map(([id, d]) => [id, d.size])) };
 }
 
+/** Order among equal scores: FNV-1a of `date:id`. The same day stays put; the next day surfaces other pieces. */
+function tieBreak(date: DateString, id: number): number {
+  const key = `${date}:${id}`;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193);
+  return h >>> 0;
+}
+
 const byNumber = (a: number, b: number) => a - b;
 const byNewest = (a: Outfit, b: Outfit) => b.worn_on.localeCompare(a.worn_on) || b.id - a.id;
 const idKey = (ids: number[]) => ids.toSorted(byNumber).join(',');
@@ -151,7 +158,7 @@ const COLD_DAY_C = 12;
 /**
  * Candidates for one moment of `date`. Optional, for a day with several moments:
  * - `exclude`: pieces worn or planned earlier today that this moment can't reuse (shoes and accessories are exempt);
- * - `carry`: pieces of the previous moment's outfit, kept in their slot past the cap and yesterday's rule when they still fit;
+ * - `carry`: pieces of the previous moment's outfit, kept in their slot despite yesterday's rule when they still fit;
  * - `evening` and `comfortOffsetC`: passed to warmthFor.
  */
 export function planToday(
@@ -250,8 +257,8 @@ export function planToday(
     const fresh = slots[c].filter((x) => !wornYesterday.has(x.id) || carry.has(x.id));
     // Yesterday's items only drop out if something else can fill the slot.
     const kept = fresh.length > 0 ? fresh : slots[c].map((x) => ({ ...x, score: x.score - YESTERDAY_PENALTY }));
-    const ranked = kept.sort((a, b) => b.score - a.score || a.id - b.id);
-    slots[c] = ranked.filter((x, n) => n < MAX_CANDIDATES_PER_SLOT || carry.has(x.id));
+    // Every eligible piece stays in the pick list. The composer's search cap lives in compose.ts.
+    slots[c] = kept.sort((a, b) => b.score - a.score || tieBreak(date, a.id) - tieBreak(date, b.id) || a.id - b.id);
   }
 
   const newest = outfits.toSorted(byNewest);
