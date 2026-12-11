@@ -1,13 +1,14 @@
 // Ranks complete outfits from today's plan with no AI: color harmony + rotation + formality + pattern.
 // Pure and deterministic: same plan, same suggestions.
 import { deltaE, oklchToOklab, outfitColorScore, swatchFromName } from './color.ts';
-import type { Candidate, Category, Item, OutfitFeatures, Suggestion, Swatch, TodayPlan } from '../types.ts';
+import type { Candidate, Category, Item, Mood, OutfitFeatures, Suggestion, Swatch, TodayPlan } from '../types.ts';
 
 const WEIGHTS = { color: 0.4, rotation: 0.35, formality: 0.15, pattern: 0.1 };
 const LIKED_BONUS = 0.05;
 const CARRY_BONUS = 0.03; // per piece kept from the day's previous moment: fewer changes win close calls
 const MAX_CHANGES = 2; // office → dinner: swap or add at most this many pieces
 const MAX_LEARNED_BONUS = 0.15; // the learned bonus reorders close calls, never outweighs the rules
+const MOOD_WEIGHT = 0.12; // a color mood reorders close outfits; it does not beat a clash
 const BASE_BEAM = 30; // best top+bottom / one-piece bases kept before adding shoes (12×12 tops×bottoms → 30)
 const SHOES_PER_BASE = 3;
 const BOLD = new Set(['stripe', 'check', 'print']); // 'texture' reads as solid
@@ -166,6 +167,19 @@ function overdueNote(pieces: Piece[]): string | null {
   return days >= 35 ? `${p.c.name}: unworn ${Math.floor(days / 7)} weeks` : `${p.c.name}: last worn ${days} days ago`;
 }
 
+/** 0..1: how well the outfit's main colors match the mood. 0.5 when there is nothing to judge. */
+function moodFit(pieces: Piece[], mood: Mood): number {
+  const mains = pieces.map((p) => paletteOf(p.c)[0]).filter((s): s is Swatch => !!s);
+  if (mains.length === 0) return 0.5;
+  const avg = (xs: number[]) => xs.reduce((s, n) => s + n, 0) / xs.length;
+  const lightness = avg(mains.map((s) => s.oklch[0]));
+  const chroma = avg(mains.map((s) => s.oklch[1]));
+  if (mood === 'neutral') return avg(mains.map((s) => (s.neutral ? 1 : 0)));
+  if (mood === 'earthy') return avg(mains.map((s) => (s.family === 'earth' ? 1 : 0)));
+  if (mood === 'dark') return 1 - lightness;
+  return Math.min(1, 0.35 * lightness + 0.65 * Math.min(chroma / 0.15, 1));
+}
+
 function fitNote(plan: TodayPlan): string {
   const place = placeOf(plan.occasion);
   const { min } = plan.formality;
@@ -277,7 +291,9 @@ export function composeOutfits(
       const ids = idsOf(o);
       const f = features(o);
       const kept = ids.filter((id) => carrying && prev.has(id));
-      const bonus = (liked.has(keyOf(ids)) ? LIKED_BONUS : 0) + CARRY_BONUS * kept.length + learned(opts.bonus?.(f, ids) ?? 0);
+      const mood = plan.override?.mood ?? null;
+      const fit = mood ? moodFit(o.pieces, mood) : 0;
+      const bonus = (liked.has(keyOf(ids)) ? LIKED_BONUS : 0) + CARRY_BONUS * kept.length + learned(opts.bonus?.(f, ids) ?? 0) + (mood ? MOOD_WEIGHT * (fit * 2 - 1) : 0);
       return { ...o, total: o.total + bonus, features: f, kept };
     }),
     Infinity,
@@ -304,6 +320,7 @@ export function composeOutfits(
       o.notes[0],
       overdueNote(o.pieces),
       liked.has(keyOf(ids)) ? 'one of your favorites' : null,
+      plan.override?.mood && moodFit(o.pieces, plan.override.mood) >= 0.66 ? `${plan.override.mood} colors` : null,
     ];
     if (o.scores.formality >= 0.8) why.push(fitNote(plan));
     return {

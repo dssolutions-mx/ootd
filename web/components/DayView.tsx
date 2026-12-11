@@ -4,12 +4,14 @@ import { useEffect, useRef, useState, useTransition, type MouseEvent } from 'rea
 import { flushSync } from 'react-dom';
 import type { Category } from '@ootd/types.ts';
 import { addMoment, removeMoment, resetMoments, setMoments } from '@/lib/actions';
+import { overrideActive } from '@ootd/core/override.ts';
 import { momentStates, placeOf, type MomentState, type MomentView } from '@/lib/day';
 import { plural } from '@/lib/format';
 import { byBody, capitalize, type Piece } from '@/lib/piece';
 import { Garment } from './Garment';
 import { CheckIcon, ChevronDown, CloseIcon, PlusIcon } from './icons';
 import { MOMENT_SHEET_ID, MomentSheet } from './OccasionSwitcher';
+import { MomentTune } from './MomentTune';
 import { TodayView } from './TodayView';
 import { useToast } from './Toast';
 import { WornMoment } from './WornToday';
@@ -34,6 +36,16 @@ interface Props {
 }
 
 const sectionId = (n: number) => `moment-${n}`;
+
+function overrideLine(m: MomentView): string | null {
+  if (!overrideActive(m.override)) return null;
+  const bits: string[] = [];
+  if (m.override.formality_min != null || m.override.formality_max != null) bits.push(`formality ${m.formality.min}–${m.formality.max}`);
+  if (m.override.temp_c != null) bits.push(`${m.override.temp_c}°`);
+  if (m.override.rain != null) bits.push(`${m.override.rain}% rain`);
+  if (m.override.mood) bits.push(`${m.override.mood} colors`);
+  return `Set for today: ${bits.join(', ')}.`;
+}
 const STATE_TEXT: Record<MomentState, string> = { logged: 'worn', next: 'next', later: 'later' };
 
 /**
@@ -152,14 +164,25 @@ export function DayView({ moments, occasions, pieces, overdueAfter, editable, cu
             {m.evening && <span className="tag">{evening === null ? 'Evening' : `Evening, about ${evening}°`}</span>}
           </div>
           {m.worn ? (
+            <>
+              {overrideLine(m) && <p className="tune-note">{overrideLine(m)}</p>}
             <WornMoment
               outfitId={m.worn.id}
               liked={m.worn.liked}
               occasion={m.occasion}
               pieces={m.worn.ids.map((id) => pieces[id]).filter((p): p is Piece => !!p)}
             />
+            </>
           ) : m.occasion === open ? (
             <>
+              <MomentTune
+                occasion={m.occasion}
+                formality={m.formality}
+                baseFormality={m.baseFormality}
+                override={m.override}
+                forecastTemp={m.forecastTemp}
+                forecastRain={m.forecastRain}
+              />
               {m.suggestions.length === 0 && <Shortfall slots={m.slots} dirty={m.dirty} occasion={m.occasion} />}
               <TodayView
                 key={m.suggestions.map((s) => s.ids.join('-')).join('|') || 'none'}

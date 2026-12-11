@@ -1,10 +1,12 @@
 // Pure, deterministic wardrobe rules. No I/O: callers pass in items, outfits and settings.
 import { CATEGORIES, WEEKDAYS } from '../types.ts';
+import { emptyOverride, normalizeOverride, overrideActive } from './override.ts';
 import type {
   Candidate,
   Category,
   DateString,
   Item,
+  MomentOverride,
   OccasionDef,
   Outfit,
   Rejection,
@@ -167,15 +169,44 @@ export function planToday(
     carry?: number[];
     evening?: boolean;
     comfortOffsetC?: number;
+    /** This moment of this day only. Null fields keep the occasion and the forecast. */
+    override?: MomentOverride | null;
   },
 ): TodayPlan {
-  const { date, occasion, weather, settings } = ctx;
-  const formality = formalityFor(occasion, settings);
-  const { warmth, need_outerwear } = warmthFor(weather, settings, ctx);
+  const { date, occasion, settings } = ctx;
+  const override = normalizeOverride(ctx.override);
+  const baseFormality = formalityFor(occasion, settings);
+  const formality = {
+    min: override.formality_min ?? baseFormality.min,
+    max: override.formality_max ?? baseFormality.max,
+  };
+  if (formality.min > formality.max) [formality.min, formality.max] = [formality.max, formality.min];
+  // A typed temperature replaces the high and the low, so an evening moment doesn't average it away.
+  // Comfort still shifts it. Rain replaces the forecast's chance. The returned weather stays the forecast.
+  const weather = ctx.weather;
+  const dressWeather: Weather | null =
+    weather && (override.temp_c != null || override.rain != null)
+      ? {
+          ...weather,
+          ...(override.temp_c != null ? { temp_max_c: override.temp_c, temp_min_c: override.temp_c } : {}),
+          ...(override.rain != null ? { precipitation_probability: override.rain } : {}),
+        }
+      : !weather && override.temp_c != null
+        ? {
+            date,
+            temp_max_c: override.temp_c,
+            temp_min_c: override.temp_c,
+            precipitation_probability: override.rain ?? 0,
+            weather_code: 0,
+            summary: 'set for this moment',
+          }
+        : weather;
+  let { warmth, need_outerwear } = warmthFor(dressWeather, settings, ctx);
+  if (!dressWeather && override.rain != null && override.rain >= settings.rain_outerwear_threshold) need_outerwear = true;
   // The calendar season, unless the felt temperature (the same one the warmth uses) says otherwise: a 30°C
   // December day is summer for clothes, a 5°C May morning is winter. In between, the calendar decides.
   const calendar = seasonFor(date, settings.city?.latitude ?? null);
-  const temp = weather && feltTemp(weather, ctx);
+  const temp = dressWeather && feltTemp(dressWeather, ctx);
   const season: Season = temp === null ? calendar : temp >= HOT_DAY_C ? 'summer' : temp < COLD_DAY_C ? 'winter' : calendar;
   const neglect = settings.neglect_window_days;
   // Rotation as of the start of the day: what an earlier moment today put on doesn't make it less due now.
@@ -277,6 +308,7 @@ export function planToday(
     formality,
     warmth,
     weather,
+    override: overrideActive(override) ? override : emptyOverride(),
     need_outerwear,
     slots,
     recent_outfits: newest

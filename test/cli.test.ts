@@ -215,6 +215,30 @@ describe('ootd CLI (local mode)', () => {
     assert.ok(Array.isArray(taste.statements));
   });
 
+  test('today and day flags override one moment and stay until cleared', () => {
+    const date = '2026-12-18';
+    const set = ok('today', '--date', date, '--occasion', 'office', '--formality', '4-5', '--temp', '4', '--rain', '80', '--mood', 'dark');
+    const office = only(set);
+    assert.deepEqual(office.formality, { min: 4, max: 5 });
+    assert.equal(office.override?.temp_c, 4);
+    assert.equal(office.override?.rain, 80);
+    assert.equal(office.override?.mood, 'dark');
+    assert.equal(office.need_outerwear, true);
+    assert.equal(office.weather, null, 'no city, so there is no forecast to replace');
+    const again = only(ok('today', '--date', date, '--occasion', 'office'));
+    assert.equal(again.override?.temp_c, 4, 'the next look at this moment keeps the override');
+    const other = only(ok('today', '--date', '2026-12-19', '--occasion', 'office'));
+    assert.equal(other.override?.temp_c ?? null, null);
+    const viaDay = ok('day', '--date', date, '--occasion', 'dinner', '--temp', '12');
+    assert.equal(viaDay.overrides.dinner.temp_c, 12);
+    assert.equal(viaDay.overrides.office.mood, 'dark', 'dinner’s temperature does not clear the office');
+    const cleared = only(ok('today', '--date', date, '--occasion', 'office', '--clear'));
+    assert.equal(cleared.override?.mood ?? null, null);
+    assert.equal(cleared.formality.min, 3);
+    fails(/--clear resets/, 'today', '--date', date, '--clear', '--temp', '10');
+    fails(/--formality must look like/, 'today', '--date', date, '--formality', 'formal');
+  });
+
   test('report and settings', () => {
     const report: Report = ok('report', '--days', '60');
     assert.ok(report.totals.active > 0);
