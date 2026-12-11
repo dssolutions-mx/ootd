@@ -14,10 +14,10 @@ let home: string;
 
 function ootd(...args: string[]): { code: number; out: any } {
   const env: NodeJS.ProcessEnv = { ...process.env, OOTD_HOME: home };
-  delete env.DATABASE_URL;
-  delete env.BLOB_READ_WRITE_TOKEN;
-  const res = spawnSync(process.execPath, [CLI, ...args], { env, cwd: home, encoding: 'utf8' });
-  assert.equal(res.stderr.replace(/.*ExperimentalWarning.*\n?/g, ''), '', `stderr for ${args.join(' ')}`);
+  delete env.OOTD_DATABASE_URL;
+  delete env.OOTD_BLOB_READ_WRITE_TOKEN;
+  const res = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', CLI, ...args], { env, cwd: home, encoding: 'utf8' });
+  assert.equal(res.stderr, '', `stderr for ${args.join(' ')}`);
   return { code: res.status ?? -1, out: JSON.parse(res.stdout) };
 }
 
@@ -114,6 +114,21 @@ describe('ootd CLI (local mode)', () => {
     assert.ok((ok('find', 'oxford') as Item[]).some((i) => i.id === item.id));
   });
 
+  test('add --photo measures the colors when none are given', async () => {
+    // A camel garment laid on a white sheet under a warm cast: the sheet is the white reference.
+    const photo = join(home, 'camel-on-sheet.png');
+    const garment = await sharp({ create: { width: 900, height: 1100, channels: 3, background: '#b08a5e' } }).png().toBuffer();
+    await sharp({ create: { width: 1600, height: 1600, channels: 3, background: '#f4ece0' } })
+      .composite([{ input: garment, left: 350, top: 250 }])
+      .png()
+      .toFile(photo);
+    const item: Item = ok('add', '--photo', photo, '--data', JSON.stringify({ name: 'camel overshirt', category: 'outerwear', subcategory: 'overshirt', formality: 2, warmth: 3 }));
+    assert.ok(item.palette.length >= 1, JSON.stringify(item.palette));
+    assert.equal(item.colors[0], item.palette[0]!.name);
+    assert.ok(['camel', 'tan', 'cognac', 'sand'].includes(item.colors[0]!), `measured ${item.colors[0]} (${item.palette[0]!.hex})`);
+    fails(/missing required field: colors/, 'add', '--data', JSON.stringify({ name: 'x', category: 'top', subcategory: 'tee', formality: 2, warmth: 2 }));
+  });
+
   test('wore rejects unknown and retired items', () => {
     fails(/99999/, 'wore', '99999');
     const [first] = ok('list') as Item[];
@@ -141,7 +156,13 @@ describe('ootd CLI (local mode)', () => {
     assert.equal(routine.routine.sat, 'gym');
     assert.equal(routine.routine.mon, 'office', 'partial update keeps the rest');
     fails(/unknown setting/, 'settings', 'set', 'nope', '1');
-    fails(/must be a JSON number/, 'settings', 'set', 'repeat_window_days', '"soon"');
+    fails(/whole number from 1 to 365/, 'settings', 'set', 'repeat_window_days', '"soon"');
+    fails(/whole number from 1 to 365/, 'settings', 'set', 'repeat_window_days', '1e10');
+    fails(/routine.mon must be a non-empty string/, 'settings', 'set', 'routine', '{"mon":5}');
+    fails(/must be \{"min":n,"max":n\}/, 'settings', 'set', 'occasions', '{"office":3}');
+    const both: Settings = ok('settings', 'set', 'routine', '{"sun":"gym"}');
+    assert.equal(both.routine.sat, 'gym', 'an earlier partial update survives the next one');
+    assert.equal(both.routine.sun, 'gym');
     fails(/--date must be a real date/, 'today', '--date', '2026-02-31');
     fails(/unknown command/, 'dance');
   });

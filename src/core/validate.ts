@@ -1,5 +1,5 @@
-import { CATEGORIES, PATTERNS, SEASONS } from '../types.ts';
-import type { ItemPatch, NewItem } from '../types.ts';
+import { CATEGORIES, PATTERNS, SEASONS, WEEKDAYS } from '../types.ts';
+import type { ItemPatch, NewItem, Settings, Swatch } from '../types.ts';
 
 // Agent-supplied JSON is a trust boundary: reject anything malformed with a message the agent can act on.
 
@@ -26,7 +26,21 @@ function strings(field: string, v: unknown, { nonEmpty }: { nonEmpty: boolean })
   return v.map((s: string) => s.trim().toLowerCase());
 }
 
-const FIELDS = ['name', 'category', 'subcategory', 'colors', 'pattern', 'formality', 'warmth', 'seasons', 'wears_before_wash', 'notes'];
+const FIELDS = ['name', 'category', 'subcategory', 'colors', 'palette', 'pattern', 'formality', 'warmth', 'seasons', 'wears_before_wash', 'notes'];
+
+function palette(v: unknown): Swatch[] {
+  if (!Array.isArray(v)) throw new Error('palette must be an array of swatches');
+  return v.map((s, n) => {
+    const at = `palette[${n}]`;
+    if (!isObj(s)) throw new Error(`${at} must be an object`);
+    if (typeof s.hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(s.hex)) throw new Error(`${at}.hex must look like #1f3a5f`);
+    const okl = s.oklch;
+    if (!Array.isArray(okl) || okl.length !== 3 || okl.some((x) => typeof x !== 'number' || !Number.isFinite(x))) throw new Error(`${at}.oklch must be [l, c, h]`);
+    if (typeof s.share !== 'number' || s.share < 0 || s.share > 1) throw new Error(`${at}.share must be between 0 and 1`);
+    if (typeof s.neutral !== 'boolean') throw new Error(`${at}.neutral must be true or false`);
+    return { hex: s.hex.toLowerCase(), name: text(`${at}.name`, s.name).toLowerCase(), family: text(`${at}.family`, s.family).toLowerCase(), neutral: s.neutral, share: s.share, oklch: okl as [number, number, number] };
+  });
+}
 
 function parseFields(raw: Record<string, unknown>, extra: string[]): ItemPatch {
   const unknown = Object.keys(raw).filter((k) => !FIELDS.includes(k) && !extra.includes(k));
@@ -36,6 +50,7 @@ function parseFields(raw: Record<string, unknown>, extra: string[]): ItemPatch {
   if ('category' in raw) out.category = oneOf('category', raw.category, CATEGORIES);
   if ('subcategory' in raw) out.subcategory = text('subcategory', raw.subcategory).toLowerCase();
   if ('colors' in raw) out.colors = strings('colors', raw.colors, { nonEmpty: true });
+  if ('palette' in raw) out.palette = palette(raw.palette);
   if ('pattern' in raw) out.pattern = oneOf('pattern', raw.pattern, PATTERNS);
   if ('formality' in raw) out.formality = scale('formality', raw.formality);
   if ('warmth' in raw) out.warmth = scale('warmth', raw.warmth);
@@ -61,9 +76,10 @@ function parseFields(raw: Record<string, unknown>, extra: string[]): ItemPatch {
   return out;
 }
 
-export function parseNewItem(raw: unknown): NewItem {
+/** `colorsOptional`: a photo is coming, so the colors can be measured from it instead. */
+export function parseNewItem(raw: unknown, { colorsOptional = false } = {}): NewItem {
   if (!isObj(raw)) throw new Error('--data must be a JSON object');
-  for (const f of ['name', 'category', 'subcategory', 'colors', 'formality', 'warmth']) {
+  for (const f of ['name', 'category', 'subcategory', 'formality', 'warmth', ...(colorsOptional ? [] : ['colors'])]) {
     if (!(f in raw)) throw new Error(`missing required field: ${f}`);
   }
   return parseFields(raw, []) as NewItem;
@@ -93,4 +109,68 @@ export function parseDate(value: string): string {
     throw new Error(`--date must be a real date in YYYY-MM-DD form, got ${JSON.stringify(value)}`);
   }
   return value;
+}
+
+const int = (key: string, v: unknown, min: number, max: number) => {
+  if (!Number.isInteger(v) || (v as number) < min || (v as number) > max) throw new Error(`${key} must be a whole number from ${min} to ${max}`);
+  return v as number;
+};
+
+/**
+ * Validates `ootd settings set <key> <value>` (city is handled separately: it's geocoded).
+ * Record-shaped settings merge into the current value, so setting one weekday keeps the others.
+ */
+export function parseSettingValue(key: string, value: unknown, current: Settings): unknown {
+  switch (key) {
+    case 'repeat_window_days':
+    case 'neglect_window_days':
+      return int(key, value, 1, 365);
+    case 'rain_outerwear_threshold':
+      return int(key, value, 0, 100);
+    case 'routine': {
+      if (!isObj(value)) throw new Error('routine must be an object like {"sat":"gym"}');
+      for (const [day, occasion] of Object.entries(value)) {
+        oneOf('routine day', day, WEEKDAYS);
+        text(`routine.${day}`, occasion);
+      }
+      const lowered = Object.fromEntries(Object.entries(value).map(([d, o]) => [d, (o as string).trim().toLowerCase()]));
+      return { ...current.routine, ...lowered };
+    }
+    case 'occasions': {
+      if (!isObj(value)) throw new Error('occasions must be an object like {"wedding":{"min":4,"max":5}}');
+      const out: Settings['occasions'] = {};
+      for (const [name, range] of Object.entries(value)) {
+        if (!isObj(range)) throw new Error(`occasions.${name} must be {"min":n,"max":n}`);
+        const min = int(`occasions.${name}.min`, range.min, 1, 5);
+        const max = int(`occasions.${name}.max`, range.max, 1, 5);
+        if (min > max) throw new Error(`occasions.${name}: min is above max`);
+        out[text('occasion name', name).toLowerCase()] = { min, max };
+      }
+      return { ...current.occasions, ...out };
+    }
+    case 'wash_defaults': {
+      if (!isObj(value)) throw new Error('wash_defaults must be an object like {"jeans":6,"belt":null}');
+      const out: Settings['wash_defaults'] = {};
+      for (const [name, wears] of Object.entries(value)) {
+        out[text('wash_defaults key', name).toLowerCase()] = wears === null ? null : int(`wash_defaults.${name}`, wears, 1, 100);
+      }
+      return { ...current.wash_defaults, ...out };
+    }
+    case 'warmth_bands': {
+      if (!Array.isArray(value) || value.length === 0) throw new Error('warmth_bands must be a non-empty array');
+      return value.map((band, n) => {
+        const at = `warmth_bands[${n}]`;
+        if (!isObj(band) || typeof band.max_temp_c !== 'number' || !Number.isFinite(band.max_temp_c)) throw new Error(`${at}.max_temp_c must be a number`);
+        const w = band.warmth;
+        if (!Array.isArray(w) || w.length !== 2) throw new Error(`${at}.warmth must be [min, max]`);
+        const lo = int(`${at}.warmth[0]`, w[0], 1, 5);
+        const hi = int(`${at}.warmth[1]`, w[1], 1, 5);
+        if (lo > hi) throw new Error(`${at}.warmth: min is above max`);
+        if (typeof band.outerwear !== 'boolean') throw new Error(`${at}.outerwear must be true or false`);
+        return { max_temp_c: band.max_temp_c, warmth: [lo, hi], outerwear: band.outerwear };
+      });
+    }
+    default:
+      throw new Error(`unknown setting ${key}`);
+  }
 }

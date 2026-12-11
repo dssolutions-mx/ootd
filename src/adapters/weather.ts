@@ -25,7 +25,21 @@ export async function geocodeCity(name: string, fetchImpl: typeof fetch = fetch)
 }
 
 /** The day's forecast, or null when it can't be had: weather is optional, so this never throws. */
+const CACHE_TTL_MS = 30 * 60 * 1000;
+const cache = new Map<string, { at: number; weather: Weather }>();
+
+/** Forecasts barely move within half an hour; a long-lived server (the web app) shouldn't refetch on every page view. */
 export async function getWeather(city: City, date: DateString, fetchImpl: typeof fetch = fetch): Promise<Weather | null> {
+  if (fetchImpl !== fetch) return fetchWeather(city, date, fetchImpl); // injected fetch (tests): never cached
+  const key = `${city.latitude},${city.longitude},${date}`;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.weather;
+  const weather = await fetchWeather(city, date, fetchImpl);
+  if (weather) cache.set(key, { at: Date.now(), weather }); // failures aren't cached: retry next time
+  return weather;
+}
+
+async function fetchWeather(city: City, date: DateString, fetchImpl: typeof fetch): Promise<Weather | null> {
   const params = new URLSearchParams({
     latitude: String(city.latitude),
     longitude: String(city.longitude),

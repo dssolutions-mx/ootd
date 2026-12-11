@@ -113,6 +113,9 @@ const byNumber = (a: number, b: number) => a - b;
 const byNewest = (a: Outfit, b: Outfit) => b.worn_on.localeCompare(a.worn_on) || b.id - a.id;
 const idKey = (ids: number[]) => ids.toSorted(byNumber).join(',');
 
+const HOT_DAY_C = 24;
+const COLD_DAY_C = 12;
+
 export function planToday(
   items: Item[],
   outfits: Outfit[],
@@ -122,7 +125,10 @@ export function planToday(
   const { date, occasion, weather, settings } = ctx;
   const formality = formalityFor(occasion, settings);
   const { warmth, need_outerwear } = warmthFor(weather, settings);
-  const season = seasonFor(date, settings.city?.latitude ?? null);
+  // The calendar season, unless the forecast says otherwise: a 30°C December day is summer for clothes,
+  // a 5°C May morning is winter. In between, the calendar decides (no shorts on a mild winter day).
+  const calendar = seasonFor(date, settings.city?.latitude ?? null);
+  const season: Season = !weather ? calendar : weather.temp_max_c >= HOT_DAY_C ? 'summer' : weather.temp_max_c < COLD_DAY_C ? 'winter' : calendar;
   const neglect = settings.neglect_window_days;
   const { last, count } = wearStats(outfits, date, neglect);
   const yesterday = addDays(date, -1);
@@ -139,9 +145,13 @@ export function planToday(
     ['rejected_today', (i) => rejectedToday.has(i.id)],
     [
       'warmth',
-      (i) =>
-        !exempt(i.category) &&
-        (i.warmth < warmth[0] || i.warmth > warmth[1] + (i.category === 'outerwear' ? 1 : 0)),
+      (i) => {
+        // Outerwear may run one warmer (it comes off); shoes need the floor (no sandals in the cold) with +1 on top;
+        // accessories only get a ceiling (no wool scarf in the heat, but a watch is fine any day).
+        if (i.category === 'accessory') return i.warmth > warmth[1] + 1;
+        const over = i.category === 'outerwear' || i.category === 'shoes' ? 1 : 0;
+        return i.warmth < warmth[0] || i.warmth > warmth[1] + over;
+      },
     ],
     [
       'formality',
@@ -175,6 +185,7 @@ export function planToday(
       pattern: item.pattern,
       formality: item.formality,
       warmth: item.warmth,
+      palette: item.palette,
       days_since_worn: days,
       wears_in_window: wears,
       score,
@@ -219,6 +230,7 @@ export function planToday(
     liked_outfits: [...liked.values()],
     avoid_pairs: [...pairs.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]),
     excluded,
+    suggestions: [], // filled by composeOutfits (src/core/compose.ts)
   };
 }
 

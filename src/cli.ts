@@ -4,16 +4,18 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { openDb } from './adapters/db.ts';
-import { openPhotoStore } from './adapters/photos.ts';
+import { measurePhoto, openPhotoStore } from './adapters/photos.ts';
 import { geocodeCity, getWeather } from './adapters/weather.ts';
 import { DEFAULT_SETTINGS, SAMPLE_ITEMS } from './core/defaults.ts';
+import { mergeSettings } from './core/settings.ts';
 import { ootdHome } from './core/paths.ts';
 import * as repo from './core/repo.ts';
-import { addDays, buildReport, isDirty, occasionFor, planToday, todayIn, validateWear, washLimitFor } from './core/rules.ts';
+import { addDays, buildReport, isDirty, occasionFor, todayIn, validateWear, washLimitFor } from './core/rules.ts';
 import { migrate } from './core/schema.ts';
-import { parseDate, parseId, parseItemPatch, parseJson, parseNewItem } from './core/validate.ts';
+import { buildToday } from './core/today.ts';
+import { parseDate, parseId, parseItemPatch, parseJson, parseNewItem, parseSettingValue } from './core/validate.ts';
 import { CATEGORIES } from './types.ts';
-import type { Category, Db, PhotoStore, Settings } from './types.ts';
+import type { Category, Db, PhotoStore, Settings, Swatch } from './types.ts';
 
 const HELP = `ootd — give your AI agent your closet.
 
@@ -64,21 +66,9 @@ interface Ctx {
 }
 
 function loadEnv() {
-  // Existing environment variables win; .env files only fill gaps.
-  for (const file of [join(process.cwd(), '.env'), join(ootdHome(), '.env')]) {
-    if (existsSync(file)) process.loadEnvFile(file);
-  }
-}
-
-/** Stored settings over defaults; record-shaped settings merge key by key so a partial update keeps the rest. */
-function mergeSettings(stored: Partial<Settings>): Settings {
-  const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
-  for (const [key, value] of Object.entries(stored)) {
-    const base = out[key];
-    const isRecord = (v: unknown) => typeof v === 'object' && v !== null && !Array.isArray(v);
-    out[key] = isRecord(base) && isRecord(value) && key !== 'city' ? { ...(base as object), ...(value as object) } : value;
-  }
-  return out as unknown as Settings;
+  // Only ootd's own .env: a .env in whatever project the agent happens to run in must not redirect ootd's data.
+  const file = join(ootdHome(), '.env');
+  if (existsSync(file)) process.loadEnvFile(file);
 }
 
 function days(flag: string | undefined, fallback: number): number {
@@ -86,6 +76,9 @@ function days(flag: string | undefined, fallback: number): number {
   if (!/^\d+$/.test(flag) || Number(flag) < 1) throw new Error('--days must be a positive integer');
   return Number(flag);
 }
+
+/** Up to three distinct color names from a measured palette, main color first. */
+const colorNames = (palette: Swatch[]) => [...new Set(palette.map((s) => s.name))].slice(0, 3);
 
 async function requireItem(db: Db, id: number) {
   const item = await repo.getItem(db, id);
@@ -116,8 +109,14 @@ const commands: Record<string, (c: Ctx) => Promise<unknown>> = {
 
   async add({ db, photos, settings, flags }) {
     if (!flags.data) throw new Error('add needs --data \'<json>\'');
-    const item = parseNewItem(parseJson('--data', flags.data));
+    const item = parseNewItem(parseJson('--data', flags.data), { colorsOptional: Boolean(flags.photo) });
     if (flags.photo && !existsSync(flags.photo)) throw new Error(`photo not found: ${flags.photo}`);
+    if (flags.photo && !item.palette) {
+      // Measured before inserting, so an unreadable photo adds nothing.
+      item.palette = (await measurePhoto(readFileSync(flags.photo))).palette;
+      if (!item.colors?.length) item.colors = colorNames(item.palette);
+      if (!item.colors.length) throw new Error('could not measure any colors in that photo (too dark, or the garment blends into the background); pass "colors" in --data');
+    }
     const wears_before_wash = item.wears_before_wash !== undefined ? item.wears_before_wash : washLimitFor(item.subcategory, item.category, settings);
     const created = await repo.insertItem(db, { ...item, wears_before_wash });
     if (!flags.photo) return created;
@@ -133,10 +132,18 @@ const commands: Record<string, (c: Ctx) => Promise<unknown>> = {
     const id = parseId(args[0]);
     const before = await requireItem(db, id);
     if (!flags.data && !flags.photo) throw new Error('edit needs --data and/or --photo');
+    if (flags.photo && !existsSync(flags.photo)) throw new Error(`photo not found: ${flags.photo}`); // before changing anything
     let item = flags.data ? await repo.updateItem(db, id, parseItemPatch(parseJson('--data', flags.data))) : before;
     if (flags.photo) {
-      if (!existsSync(flags.photo)) throw new Error(`photo not found: ${flags.photo}`);
-      item = await repo.updateItem(db, id, { photo_pathname: await photos.put(id, readFileSync(flags.photo)) });
+      const image = readFileSync(flags.photo);
+      const { palette } = await measurePhoto(image);
+      const patch = parseItemPatch(flags.data ? parseJson('--data', flags.data) : {});
+      // A new photo is a new measurement; explicit colors/palette in --data win.
+      item = await repo.updateItem(db, id, {
+        photo_pathname: await photos.put(id, image),
+        ...(patch.palette ? {} : { palette }),
+        ...(patch.colors || !palette.length ? {} : { colors: colorNames(palette) }),
+      });
       if (before.photo_pathname) await photos.remove(before.photo_pathname).catch(() => {}); // an orphaned old photo is harmless
     }
     return item;
@@ -172,16 +179,7 @@ const commands: Record<string, (c: Ctx) => Promise<unknown>> = {
   },
 
   async today({ db, settings, flags, today }) {
-    const date = flags.date ? parseDate(flags.date) : today;
-    const lookback = Math.max(settings.neglect_window_days, settings.repeat_window_days) + 1;
-    const [items, outfits, rejections, weather] = await Promise.all([
-      repo.listItems(db, { status: 'active' }),
-      repo.listOutfits(db, { since: addDays(date, -lookback), until: date }),
-      repo.listRejections(db),
-      weatherFor(settings, date),
-    ]);
-    if (items.length === 0) throw new Error('your closet is empty: add clothes with ootd add, or try ootd init --sample');
-    return planToday(items, outfits, rejections, { date, occasion: occasionFor(date, settings, flags.occasion), weather, settings });
+    return buildToday(db, settings, { date: flags.date ? parseDate(flags.date) : today, occasion: flags.occasion });
   },
 
   async wore({ db, settings, flags, args, today }) {
@@ -255,14 +253,14 @@ const commands: Record<string, (c: Ctx) => Promise<unknown>> = {
   },
 
   async history({ db, flags, today }) {
-    return repo.listOutfits(db, { since: addDays(today, -days(flags.days, 30)), until: today });
+    return repo.listOutfits(db, { since: addDays(today, -days(flags.days, 30) + 1), until: today });
   },
 
   async report({ db, settings, flags, today }) {
     const windowDays = days(flags.days, settings.neglect_window_days);
     const [items, outfits] = await Promise.all([
       repo.listItems(db, { status: 'active' }),
-      repo.listOutfits(db, { since: addDays(today, -Math.max(windowDays, 30) - 1), until: today }),
+      repo.listOutfits(db, { until: today }), // full history: "never worn" must mean never
     ]);
     return buildReport(items, outfits, today, settings, windowDays);
   },
@@ -279,10 +277,7 @@ const commands: Record<string, (c: Ctx) => Promise<unknown>> = {
       if (typeof name !== 'string' || !name.trim()) throw new Error('city must be a place name');
       value = await geocodeCity(name);
     } else {
-      value = parseJson(key, raw);
-      const expected = DEFAULT_SETTINGS[key as keyof Settings];
-      const kind = (v: unknown) => (Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v);
-      if (kind(value) !== kind(expected)) throw new Error(`${key} must be a JSON ${kind(expected)}`);
+      value = parseSettingValue(key, parseJson(key, raw), settings);
     }
     await repo.setSetting(db, key, value);
     return mergeSettings(await repo.getStoredSettings(db));

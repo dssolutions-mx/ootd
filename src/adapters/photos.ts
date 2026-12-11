@@ -1,12 +1,25 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import * as blob from '@vercel/blob';
 import sharp from 'sharp';
+import { extractPalette } from '../core/color.ts';
+import type { PaletteResult } from '../core/color.ts';
 import { ootdHome } from '../core/paths.ts';
 import type { PhotoStore } from '../types.ts';
 
 const LINK_TTL_MS = 60 * 60 * 1000;
+
+/** Measures a garment photo's colors (background removed, auto white balance). 512px is plenty for color and fast. */
+export async function measurePhoto(image: Buffer): Promise<PaletteResult> {
+  let raw;
+  try {
+    raw = await sharp(image).autoOrient().resize(512, 512, { fit: 'inside', withoutEnlargement: true }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  } catch (err) {
+    throw new Error(`Not a readable image (use JPEG, PNG, WebP, AVIF, GIF or TIFF): ${(err as Error).message}`);
+  }
+  return extractPalette({ data: raw.data, width: raw.info.width, height: raw.info.height, channels: 4 });
+}
 
 /** Longest side 1024px (never enlarged), EXIF-rotated, JPEG q80, all metadata (GPS included) stripped. */
 export async function downscale(image: Buffer): Promise<Buffer> {
@@ -25,7 +38,8 @@ export async function downscale(image: Buffer): Promise<Buffer> {
 const newPathname = (itemId: number) => `items/${itemId}-${randomBytes(4).toString('hex')}.jpg`;
 
 export function openPhotoStore(env: NodeJS.ProcessEnv = process.env): PhotoStore {
-  const token = env.BLOB_READ_WRITE_TOKEN;
+  // Namespaced so a project's generic BLOB_READ_WRITE_TOKEN never sends the owner's photos to someone else's store.
+  const token = env.OOTD_BLOB_READ_WRITE_TOKEN;
   if (token) {
     return {
       kind: 'blob',
@@ -38,6 +52,11 @@ export function openPhotoStore(env: NodeJS.ProcessEnv = process.env): PhotoStore
       async link(pathname) {
         const signed = await blob.issueSignedToken({ token, pathname, operations: ['get'], validUntil: Date.now() + LINK_TTL_MS });
         return (await blob.presignUrl(signed, { operation: 'get', pathname, access: 'private' })).presignedUrl;
+      },
+      async read(pathname) {
+        const res = await blob.get(pathname, { access: 'private', token });
+        if (!res || res.statusCode !== 200) return null;
+        return Buffer.from(await new Response(res.stream).arrayBuffer());
       },
       async remove(pathname) {
         await blob.del(pathname, { token });
@@ -62,6 +81,12 @@ export function openPhotoStore(env: NodeJS.ProcessEnv = process.env): PhotoStore
     },
     async link(pathname) {
       return file(pathname);
+    },
+    async read(pathname) {
+      return readFile(file(pathname)).catch((err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT') return null;
+        throw err;
+      });
     },
     async remove(pathname) {
       await rm(file(pathname), { force: true });

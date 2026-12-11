@@ -46,7 +46,7 @@ export const DEFAULT_SETTINGS: Settings = {
     { max_temp_c: 17, warmth: [1, 3], outerwear: true },
     { max_temp_c: 23, warmth: [1, 3], outerwear: false },
     { max_temp_c: 28, warmth: [1, 2], outerwear: false },
-    { max_temp_c: 99, warmth: [1, 1], outerwear: false },
+    { max_temp_c: 99, warmth: [1, 2], outerwear: false }, // light cotton is warmth 2: don't strip the t-shirts
   ],
   rain_outerwear_threshold: 60,
   repeat_window_days: 21,

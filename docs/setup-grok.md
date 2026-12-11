@@ -41,14 +41,14 @@ If it fails with a permissions error, have Grok set a user-level npm prefix (`np
 
 **Cloud mode (recommended).** Your closet lives in your own free Neon database and a private Vercel Blob store, not inside the bot's computer. If the beta changes, resets or ends, your data doesn't go with it, and a web app can read the same closet later.
 
-1. On your own computer, follow [setup-cloud.md](setup-cloud.md) up to the point where you have `DATABASE_URL` and `BLOB_READ_WRITE_TOKEN`.
+1. On your own computer, follow [setup-cloud.md](setup-cloud.md) up to the point where you have `OOTD_DATABASE_URL` and `OOTD_BLOB_READ_WRITE_TOKEN`.
 2. Give the two values to Grok and ask it to save them:
 
    ```sh
    mkdir -p ~/.ootd
    cat >> ~/.ootd/.env <<'EOF'
-   DATABASE_URL=postgres://...
-   BLOB_READ_WRITE_TOKEN=vercel_blob_rw_...
+   OOTD_DATABASE_URL=postgres://...
+   OOTD_BLOB_READ_WRITE_TOKEN=vercel_blob_rw_...
    EOF
    chmod 600 ~/.ootd/.env
    ```

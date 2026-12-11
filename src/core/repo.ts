@@ -6,7 +6,7 @@ const day = (col: string) => `to_char(${col}, 'YYYY-MM-DD')`;
 const iso = (col: string) => `to_char(${col} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
 const ITEM_SELECT = `
-  select i.id, i.name, i.category, i.subcategory, i.colors, i.pattern, i.formality, i.warmth, i.seasons,
+  select i.id, i.name, i.category, i.subcategory, i.colors, i.palette, i.pattern, i.formality, i.warmth, i.seasons,
          i.wears_before_wash, i.wears_since_wash, i.status, i.photo_pathname, i.notes,
          ${iso('i.created_at')} as created_at,
          ${day('w.last_worn_on')} as last_worn_on, coalesce(w.wear_count, 0)::int as wear_count
@@ -23,9 +23,13 @@ const outfitCols = (itemIds = ITEM_IDS) =>
   `o.id, ${day('o.worn_on')} as worn_on, o.occasion, o.weather, o.liked, ${itemIds} as item_ids, ${iso('o.created_at')} as created_at`;
 
 const ITEM_COLUMNS = new Set([
-  'name', 'category', 'subcategory', 'colors', 'pattern', 'formality', 'warmth', 'seasons',
+  'name', 'category', 'subcategory', 'colors', 'palette', 'pattern', 'formality', 'warmth', 'seasons',
   'wears_before_wash', 'notes', 'status', 'wears_since_wash', 'photo_pathname',
 ]);
+const JSONB_COLUMNS = new Set(['palette']);
+
+// Filler words people say but items aren't named with ("my grey chinos").
+const STOPWORDS = new Set(['my', 'the', 'a', 'an', 'that', 'this', 'these', 'those', 'one', 'pair', 'of']);
 
 // ---- settings ----
 
@@ -76,25 +80,29 @@ export async function deleteUnwornItem(db: Db, id: number): Promise<Item | null>
   return rows.length ? item : null;
 }
 
-/** Case-insensitive substring match on name, subcategory, notes and colors; active items first. */
+/**
+ * Every word must match somewhere (name, subcategory, notes or a color), case-insensitive,
+ * so "navy shirt" finds "navy oxford shirt". Active items first.
+ */
 export function findItems(db: Db, text: string): Promise<Item[]> {
-  const pattern = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
-  return db.query<Item>(
-    `${ITEM_SELECT}
-     where i.name ilike $1 or i.subcategory ilike $1 or i.notes ilike $1
-        or exists (select 1 from unnest(i.colors) c where c ilike $1)
-     order by i.status = 'active' desc, i.category, i.name, i.id`,
-    [pattern],
-  );
+  const words = text.toLowerCase().split(/\s+/).filter((w) => w && !STOPWORDS.has(w));
+  if (words.length === 0) return Promise.resolve([]);
+  const patterns = words.map((w) => `%${w.replace(/[\\%_]/g, '\\$&')}%`);
+  const where = patterns
+    .map((_, n) => `(i.name ilike $${n + 1} or i.subcategory ilike $${n + 1} or i.notes ilike $${n + 1}
+        or exists (select 1 from unnest(i.colors) c where c ilike $${n + 1}))`)
+    .join(' and ');
+  return db.query<Item>(`${ITEM_SELECT} where ${where} order by i.status = 'active' desc, i.category, i.name, i.id`, patterns);
 }
 
 export async function insertItem(db: Db, item: NewItem & { wears_before_wash: number | null }): Promise<Item> {
   const [row] = await db.query<{ id: number }>(
-    `insert into items (name, category, subcategory, colors, pattern, formality, warmth, seasons, wears_before_wash, notes)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
+    `insert into items (name, category, subcategory, colors, pattern, formality, warmth, seasons, wears_before_wash, notes, palette)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb) returning id`,
     [
       item.name, item.category, item.subcategory, item.colors, item.pattern ?? 'solid',
       item.formality, item.warmth, item.seasons ?? [], item.wears_before_wash, item.notes ?? null,
+      JSON.stringify(item.palette ?? []),
     ],
   );
   return (await getItem(db, row!.id))!;
@@ -111,8 +119,8 @@ export async function updateItem(
   for (const [key] of entries) if (!ITEM_COLUMNS.has(key)) throw new Error(`unknown item field: ${key}`);
   if (entries.length) {
     await db.query(
-      `update items set ${entries.map(([key], n) => `${key} = $${n + 2}`).join(', ')} where id = $1`,
-      [id, ...entries.map(([, v]) => v)],
+      `update items set ${entries.map(([key], n) => `${key} = $${n + 2}${JSONB_COLUMNS.has(key) ? '::jsonb' : ''}`).join(', ')} where id = $1`,
+      [id, ...entries.map(([key, v]) => (JSONB_COLUMNS.has(key) ? JSON.stringify(v) : v))],
     );
   }
   const item = await getItem(db, id);
@@ -172,9 +180,13 @@ export async function deleteOutfit(db: Db, id: number): Promise<Outfit | null> {
     `with gone as (
        delete from outfits where id = $1 returning *
      ), unwashed as (
-       update items set wears_since_wash = greatest(wears_since_wash - 1, 0)
-       where id in (select item_id from outfit_items where outfit_id = $1)
-       returning id
+       -- Only wears counted since the item's last wash come off: undoing an old outfit after laundry
+       -- must not make a freshly worn item look clean.
+       update items i set wears_since_wash = greatest(i.wears_since_wash - 1, 0)
+       from gone g
+       where i.id in (select item_id from outfit_items where outfit_id = $1)
+         and (i.washed_at is null or i.washed_at < g.created_at)
+       returning i.id
      )
      select ${outfitCols()} from gone o`,
     [id],
@@ -216,7 +228,7 @@ export function listRejections(db: Db): Promise<Rejection[]> {
 export async function resetWash(db: Db, ids?: number[]): Promise<number> {
   const [row] = await db.query<{ n: number }>(
     `with reset as (
-       update items set wears_since_wash = 0 where $1::int[] is null or id = any($1::int[]) returning 1
+       update items set wears_since_wash = 0, washed_at = now() where $1::int[] is null or id = any($1::int[]) returning 1
      ) select count(*)::int as n from reset`,
     [ids?.length ? ids : null],
   );

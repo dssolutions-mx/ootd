@@ -54,13 +54,13 @@ The Vercel CLI evolves; confirm the flags with `vercel blob create-store --help`
 vercel env pull .env.local
 ```
 
-`.env.local` should now contain `DATABASE_URL` and `BLOB_READ_WRITE_TOKEN`, among other variables `ootd` doesn't use.
+`.env.local` should now contain `DATABASE_URL` and `BLOB_READ_WRITE_TOKEN`, among other variables `ootd` doesn't use. The CLI reads them under namespaced names (`OOTD_DATABASE_URL`, `OOTD_BLOB_READ_WRITE_TOKEN`) so a generic variable from some other project can never redirect your closet; the next step renames them as it copies. (The web app, deployed on this same Vercel project, reads the generic names directly.)
 
 **5. Copy the two keys to the machine that runs your agent**, into `~/.ootd/.env`. If that's this machine:
 
 ```sh
 mkdir -p ~/.ootd
-grep -E '^(DATABASE_URL|BLOB_READ_WRITE_TOKEN)=' .env.local >> ~/.ootd/.env
+grep -E '^(DATABASE_URL|BLOB_READ_WRITE_TOKEN)=' .env.local | sed 's/^/OOTD_/' >> ~/.ootd/.env
 chmod 600 ~/.ootd/.env
 ```
 
@@ -82,19 +82,19 @@ You can delete `.env.local` from `ootd-cloud` now. Run `vercel env pull` again w
 
 | Variable | When set | When not set |
 |---|---|---|
-| `DATABASE_URL` | Uses that Neon Postgres database | Embedded Postgres (PGlite) in `$OOTD_HOME/db` |
-| `BLOB_READ_WRITE_TOKEN` | Stores photos in that private Vercel Blob store | Photos in `$OOTD_HOME/photos` |
+| `OOTD_DATABASE_URL` | Uses that Neon Postgres database | Embedded Postgres (PGlite) in `$OOTD_HOME/db` |
+| `OOTD_BLOB_READ_WRITE_TOKEN` | Stores photos in that private Vercel Blob store | Photos in `$OOTD_HOME/photos` |
 | `OOTD_HOME` | Uses that folder for local data and `.env` | `~/.ootd` |
 
 The database and the photo store are switched independently. Set both for full cloud mode; a cloud database with local photos would leave the photos stuck on one machine.
 
 ## Moving from local to cloud later
 
-There's no migration tool in v1. Setting `DATABASE_URL` points `ootd` at a new, empty database: run `ootd init` and add your closet again. Your local data stays untouched in `~/.ootd/db`, just unused while `DATABASE_URL` is set. If you think you'll want cloud mode, set it up before you photograph your whole closet.
+There's no migration tool in v1. Setting `OOTD_DATABASE_URL` points `ootd` at a new, empty database: run `ootd init` and add your closet again. Your local data stays untouched in `~/.ootd/db`, just unused while `OOTD_DATABASE_URL` is set. If you think you'll want cloud mode, set it up before you photograph your whole closet.
 
 ## Keep the keys safe
 
-`DATABASE_URL` and `BLOB_READ_WRITE_TOKEN` give full read and write access to your closet and photos.
+`OOTD_DATABASE_URL` and `OOTD_BLOB_READ_WRITE_TOKEN` give full read and write access to your closet and photos.
 
 - Keep them in `~/.ootd/.env` with `chmod 600`. Never commit them; `.env` files belong in `.gitignore`.
 - If one leaks: reset the database password from the Neon console (reachable from the database's page under **Storage** in the Vercel dashboard), check the Blob store's settings in the same place for its token, then run `vercel env pull` again and update `~/.ootd/.env`.

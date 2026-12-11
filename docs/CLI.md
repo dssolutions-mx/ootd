@@ -8,11 +8,13 @@ indented output a human can read.
 
 | Variable | Set | Not set |
 |---|---|---|
-| `DATABASE_URL` | Neon Postgres (cloud) | PGlite: embedded Postgres in `$OOTD_HOME/db` |
-| `BLOB_READ_WRITE_TOKEN` | Private Vercel Blob store | Photos in `$OOTD_HOME/photos` |
+| `OOTD_DATABASE_URL` | Neon Postgres (cloud) | PGlite: embedded Postgres in `$OOTD_HOME/db` |
+| `OOTD_BLOB_READ_WRITE_TOKEN` | Private Vercel Blob store | Photos in `$OOTD_HOME/photos` |
 | `OOTD_HOME` | Data folder | `~/.ootd` |
 
-A `.env` file in the current directory, or in `$OOTD_HOME`, is loaded automatically.
+`$OOTD_HOME/.env` is loaded automatically. A `.env` in the current directory is deliberately ignored, and the variable names are namespaced, so another project's `OOTD_DATABASE_URL` can never redirect your closet.
+
+The local database (PGlite) serves one process at a time: commands wait up to 15 s for each other, then fail with a clear error. Run commands one after another.
 
 ## Commands
 
@@ -24,7 +26,9 @@ photos, so you can try `today` right away.
 
 ### `ootd add --data '<NewItem json>' [--photo <file>]`
 Adds one item. If `wears_before_wash` is missing, it comes from the subcategory, then the
-category, in `settings.wash_defaults`.
+category, in `settings.wash_defaults`. With `--photo`, the garment's colors are measured from
+the photo (background removed, white-balanced, named against a fashion palette) and saved as
+`palette`; `colors` may then be omitted and is filled from the palette's names.
 → `Item`
 
 ### `ootd edit <id> [--data '<partial json>'] [--photo <file>]`
@@ -46,7 +50,10 @@ Case-insensitive match on name, subcategory, colors and notes. This is how an ag
 → `{ "id": n, "url": string }`
 
 ### `ootd today [--occasion <o>] [--date YYYY-MM-DD]`
-Collects everything an agent needs to choose today's outfit. It never picks the outfit itself.
+Collects everything needed to dress the owner: the filtered, rotation-ranked candidates per
+slot, plus `suggestions`, up to three complete, diverse outfits scored on measured color
+harmony, rotation, formality and pattern, each with short `why` reasons. An agent can propose
+`suggestions[0]` as is, or build its own from `slots`.
 → `TodayPlan` (see `src/types.ts`)
 
 ### `ootd wore <id...> [--occasion <o>] [--date YYYY-MM-DD] [--liked]`

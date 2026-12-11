@@ -54,7 +54,7 @@ test('local store: put, link, remove in OOTD_HOME', async (t) => {
   await assert.rejects(store.link('../../etc/passwd'), /Bad photo pathname/);
 });
 
-test('blob store: selected by BLOB_READ_WRITE_TOKEN; private put, 1-hour presigned link, delete', async (t) => {
+test('blob store: selected by OOTD_BLOB_READ_WRITE_TOKEN; private put, 1-hour presigned link, delete', async (t) => {
   // A fake Blob API on localhost, so nothing leaves the machine.
   const calls: { method: string; path: string; headers: Record<string, unknown>; body: string }[] = [];
   const server = createServer(async (req, res) => {
@@ -81,7 +81,7 @@ test('blob store: selected by BLOB_READ_WRITE_TOKEN; private put, 1-hour presign
     else process.env.VERCEL_BLOB_API_URL = saved;
   });
 
-  const store = openPhotoStore({ BLOB_READ_WRITE_TOKEN: 'vercel_blob_rw_teststore_secret' });
+  const store = openPhotoStore({ OOTD_BLOB_READ_WRITE_TOKEN: 'vercel_blob_rw_teststore_secret' });
   assert.equal(store.kind, 'blob');
 
   const pathname = await store.put(7, await bigPhoto());

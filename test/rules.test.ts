@@ -32,6 +32,7 @@ function item(id: number, over: Partial<Item> = {}): Item {
     category: 'top',
     subcategory: 't-shirt',
     colors: ['white'],
+    palette: [],
     pattern: 'solid',
     formality: 3,
     warmth: 2,
@@ -184,8 +185,8 @@ test('warmthFor picks the first band at or above the high', () => {
   assert.deepEqual(warmthFor(weather(5), S), { warmth: [2, 5], need_outerwear: true });
   assert.deepEqual(warmthFor(weather(5.5), S), { warmth: [2, 4], need_outerwear: true });
   assert.deepEqual(warmthFor(weather(20), S), { warmth: [1, 3], need_outerwear: false });
-  assert.deepEqual(warmthFor(weather(35), S), { warmth: [1, 1], need_outerwear: false });
-  assert.deepEqual(warmthFor(weather(150), S), { warmth: [1, 1], need_outerwear: false });
+  assert.deepEqual(warmthFor(weather(35), S), { warmth: [1, 2], need_outerwear: false });
+  assert.deepEqual(warmthFor(weather(150), S), { warmth: [1, 2], need_outerwear: false });
   const shuffled = { ...S, warmth_bands: S.warmth_bands.toReversed() };
   assert.deepEqual(warmthFor(weather(20), shuffled), { warmth: [1, 3], need_outerwear: false });
 });
@@ -224,7 +225,7 @@ test('planToday filters and counts each exclusion once, by the first rule', () =
     item(2, { status: 'retired' }), // silently left out
     item(3, { wears_since_wash: 3 }), // dirty
     item(4, { wears_since_wash: 3, seasons: ['summer'] }), // dirty first, not season
-    item(5, { seasons: ['summer'] }), // season
+    item(5, { seasons: ['summer'] }), // season: a mild 20°C December day is still winter
     item(6, { seasons: ['winter', 'fall'] }), // ok
     item(7), // rejected today
     item(8), // rejected another day: ok
@@ -241,16 +242,32 @@ test('planToday filters and counts each exclusion once, by the first rule', () =
   assert.deepEqual(p.excluded, { dirty: 2, season: 1, rejected_today: 1, warmth: 2, formality: 2 });
 });
 
+test('planToday: a clearly hot or cold forecast overrides the calendar season', () => {
+  const items = [item(1, { seasons: ['summer'] }), item(2, { seasons: ['winter'] }), item(3)];
+  const noForecast = plan(items, { weather: null }); // December, northern hemisphere
+  assert.deepEqual(ids(noForecast.slots.top).sort((a, b) => a - b), [2, 3]);
+  assert.equal(noForecast.excluded.season, 1);
+  // A hot December day (it happens): the summer piece is back.
+  const hot = plan([item(1, { seasons: ['summer'], warmth: 1 }), item(2, { seasons: ['winter'], warmth: 4 })], { weather: weather(30) });
+  assert.deepEqual(ids(hot.slots.top), [1]);
+  // Mild December (15°C): still winter, so summer shorts stay out.
+  const mild = plan([item(3, { category: 'bottom', seasons: ['summer'], warmth: 1 }), item(4, { category: 'bottom', warmth: 2 })], { weather: weather(15) });
+  assert.deepEqual(ids(mild.slots.bottom), [4]);
+  // A cold May morning (8°C, northern spring) is winter for clothes.
+  const coldMay = plan([item(5, { seasons: ['winter'], warmth: 3 }), item(6, { seasons: ['spring', 'summer'], warmth: 3 })], { date: '2026-05-10', weather: weather(8) });
+  assert.deepEqual(ids(coldMay.slots.top), [5]);
+});
+
 test('planToday: southern hemisphere flips seasons', () => {
   const items = [item(1, { seasons: ['summer'] }), item(2, { seasons: ['winter'] })];
   const south = { ...S, city: { name: 'Sydney', latitude: -33.87, longitude: 151.21, timezone: 'Australia/Sydney' } };
-  assert.deepEqual(ids(plan(items).slots.top), [2]);
-  assert.deepEqual(ids(plan(items, { settings: south }).slots.top), [1]);
+  assert.deepEqual(ids(plan(items, { weather: null }).slots.top), [2]);
+  assert.deepEqual(ids(plan(items, { weather: null, settings: south }).slots.top), [1]);
 });
 
-test('planToday: shoes and accessories skip warmth and get ±1 formality slack', () => {
+test('planToday: shoes and accessories get warmth and ±1 formality slack', () => {
   const items = [
-    item(1, { category: 'shoes', warmth: 5, formality: 2 }),
+    item(1, { category: 'shoes', warmth: 5, formality: 2 }), // winter boots on a 35°C day: out
     item(2, { category: 'shoes', formality: 5 }),
     item(3, { category: 'shoes', formality: 1 }), // 2 below office min
     item(4, { category: 'accessory', warmth: 1, formality: 5 }),
@@ -258,11 +275,15 @@ test('planToday: shoes and accessories skip warmth and get ±1 formality slack',
     item(6, { category: 'top', formality: 2, warmth: 1 }), // tops get no slack
   ];
   const p = plan(items, { weather: weather(35) });
-  assert.deepEqual(ids(p.slots.shoes).sort(), [1, 2]);
-  assert.deepEqual(ids(p.slots.accessory), [4]);
+  assert.deepEqual(ids(p.slots.shoes).sort(), [2]);
+  assert.deepEqual(ids(p.slots.accessory), [4]); // a light accessory is fine any day
   assert.deepEqual(p.slots.top, []);
   assert.equal(p.excluded.formality, 3);
-  assert.equal(p.excluded.warmth, 0);
+  assert.equal(p.excluded.warmth, 1);
+  // Cold day: sandals (warmth 1) are out, a wool scarf (warmth 4) is in.
+  const cold = plan([item(7, { category: 'shoes', warmth: 1, formality: 3 }), item(8, { category: 'accessory', warmth: 4, formality: 3 })], { weather: weather(0) });
+  assert.deepEqual(cold.slots.shoes, []);
+  assert.deepEqual(ids(cold.slots.accessory), [8]);
 });
 
 test('planToday: outerwear offered when cold, fits the band with +1 on top', () => {

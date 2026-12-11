@@ -46,6 +46,9 @@ const STATEMENTS = [
     value jsonb not null
   )`,
   `create index if not exists outfits_worn_on_idx on outfits (worn_on)`,
+  // Added after v0.1 drafts; `add column if not exists` keeps older databases in step.
+  `alter table items add column if not exists palette jsonb not null default '[]'::jsonb`,
+  `alter table items add column if not exists washed_at timestamptz`,
 ];
 
 /** Creates the schema. Safe to run any number of times. */

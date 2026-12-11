@@ -233,7 +233,7 @@ test('settings upsert round-trip keeps JSON shapes', async () => {
   assert.deepEqual(await repo.getStoredSettings(db), { warmth_bands: bands, repeat_window_days: 21, city: null });
 });
 
-test('openDb without DATABASE_URL persists PGlite under OOTD_HOME', async () => {
+test('openDb without OOTD_DATABASE_URL persists PGlite under OOTD_HOME', async () => {
   const home = mkdtempSync(join(tmpdir(), 'ootd-test-'));
   try {
     const first = await openDb({ OOTD_HOME: home });
@@ -248,4 +248,32 @@ test('openDb without DATABASE_URL persists PGlite under OOTD_HOME', async () => 
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test('palette round-trips as jsonb on insert and update', async () => {
+  const swatch = { hex: '#1f3a5f', name: 'navy', family: 'blue', neutral: true, share: 0.8, oklch: [0.33, 0.07, 255] as [number, number, number] };
+  const item = await add({ palette: [swatch] });
+  assert.deepEqual(item.palette, [swatch]);
+  assert.deepEqual((await add()).palette, []);
+  const updated = await repo.updateItem(db, item.id, { palette: [] });
+  assert.deepEqual(updated.palette, []);
+});
+
+test('findItems matches every word anywhere, ignoring filler words', async () => {
+  const shirt = await add({ name: 'navy oxford shirt', subcategory: 'shirt', colors: ['navy'] });
+  await add({ name: 'grey chinos', subcategory: 'chinos', colors: ['grey'] });
+  assert.deepEqual((await repo.findItems(db, 'navy shirt')).map((i) => i.id), [shirt.id]);
+  assert.deepEqual((await repo.findItems(db, 'my Navy  Oxford')).map((i) => i.id), [shirt.id]);
+  assert.deepEqual(await repo.findItems(db, 'navy chinos'), []);
+  assert.deepEqual(await repo.findItems(db, 'my the'), []);
+});
+
+test('undoing an outfit from before the last wash leaves the wash count alone', async () => {
+  const shirt = await add({ wears_before_wash: 3 });
+  const first = await repo.insertOutfit(db, { worn_on: '2026-12-01', occasion: 'office', weather: null, liked: false, item_ids: [shirt.id] });
+  await repo.resetWash(db, [shirt.id]);
+  await repo.insertOutfit(db, { worn_on: '2026-12-05', occasion: 'office', weather: null, liked: false, item_ids: [shirt.id] });
+  assert.equal((await repo.getItem(db, shirt.id))!.wears_since_wash, 1);
+  await repo.deleteOutfit(db, first.id);
+  assert.equal((await repo.getItem(db, shirt.id))!.wears_since_wash, 1, 'the post-wash wear still counts');
 });

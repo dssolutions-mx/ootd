@@ -16,12 +16,26 @@ export type Weekday = (typeof WEEKDAYS)[number];
 /** Dates are 'YYYY-MM-DD' strings in the owner's timezone; timestamps are ISO strings. */
 export type DateString = string;
 
+/**
+ * One color of a garment, measured from its photo (see src/core/color.ts).
+ * oklch = [lightness 0..1, chroma 0..~0.37, hue degrees 0..360).
+ */
+export interface Swatch {
+  hex: string; // '#1f3a5f'
+  name: string; // nearest named fashion color, e.g. 'navy'
+  family: string; // hue family from the named palette, e.g. 'blue', 'neutral', 'earth'
+  neutral: boolean; // fashion-neutral: black, white, grey, navy, beige, camel, brown, denim, olive…
+  share: number; // 0..1 of the garment's pixels; a palette's shares sum to ~1
+  oklch: [number, number, number];
+}
+
 export interface Item {
   id: number;
   name: string;
   category: Category;
   subcategory: string;
-  colors: string[]; // main color first
+  colors: string[]; // main color first; the palette's names when a palette exists
+  palette: Swatch[]; // measured colors, main first; [] when not measured
   pattern: Pattern;
   formality: number; // 1 (gym/lounge) .. 5 (suit)
   warmth: number; // 1 (very light) .. 5 (heavy coat)
@@ -42,7 +56,8 @@ export interface NewItem {
   name: string;
   category: Category;
   subcategory: string;
-  colors: string[];
+  colors: string[]; // may be omitted on `ootd add` when --photo is given: derived from the measured palette
+  palette?: Swatch[]; // default [] (or measured from --photo)
   pattern?: Pattern; // default 'solid'
   formality: number;
   warmth: number;
@@ -117,6 +132,8 @@ export interface PhotoStore {
   put(itemId: number, image: Buffer): Promise<string>;
   /** A link an agent can show the owner: a file path for local, a temporary URL for blob. */
   link(pathname: string): Promise<string>;
+  /** The stored JPEG bytes (for serving through an authenticated route); null if missing. */
+  read(pathname: string): Promise<Buffer | null>;
   remove(pathname: string): Promise<void>;
 }
 
@@ -130,9 +147,18 @@ export interface Candidate {
   pattern: Pattern;
   formality: number;
   warmth: number;
+  palette: Swatch[];
   days_since_worn: number | null; // null = never worn
   wears_in_window: number;
   score: number; // higher = more overdue; candidates are sorted by it, descending
+}
+
+/** A complete outfit proposed by src/core/compose.ts. */
+export interface Suggestion {
+  item_ids: number[]; // top+bottom or one_piece, shoes, outerwear when needed, optional accessories
+  score: number; // higher is better
+  scores: { rotation: number; color: number; formality: number; pattern: number };
+  why: string[]; // short human reasons, e.g. "navy + grey: a classic neutral base"
 }
 
 export interface TodayPlan {
@@ -149,6 +175,8 @@ export interface TodayPlan {
   liked_outfits: number[][];
   avoid_pairs: [number, number][];
   excluded: { dirty: number; season: number; warmth: number; formality: number; rejected_today: number };
+  /** Ranked complete outfits; the agent (or the web app) shows the first and keeps the rest for "another". */
+  suggestions: Suggestion[];
 }
 
 export interface Report {
