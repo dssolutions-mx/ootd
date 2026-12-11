@@ -12,7 +12,11 @@ const config: NextConfig = {
   poweredByHeader: false,
   allowedDevOrigins: ['127.0.0.1'], // `next dev` otherwise blocks HMR when the app is opened via 127.0.0.1
   agentRules: false, // don't write AGENTS.md into the repo on every `next dev`
-  experimental: { agentUpgrade: false },
+  experimental: {
+    agentUpgrade: false,
+    // Scan uploads a JPEG of at most 1600px (~0.3–1.5 MB) through a server action; the default cap is 1 MB.
+    serverActions: { bodySizeLimit: '4mb' },
+  },
   async headers() {
     return [
       {

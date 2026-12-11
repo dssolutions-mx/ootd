@@ -1,69 +1,13 @@
 import type { Item, Swatch } from '@ootd/types.ts';
+// Relative rather than @ootd/ so `node --test` can load this file too (the alias only exists for tsc and Next).
+import { oklabToOklch, oklchToHex, oklchToOklab, swatchFromHex, swatchFromName } from '../../src/core/color.ts';
 
-// Estimates for items without a measured palette (no photo yet, or added before palettes existed).
-// shortcut: a small fixed list of common garment color names; once every item has a photo palette this only covers stragglers.
-const NAMED: Record<string, [hex: string, family: string, neutral: boolean]> = {
-  white: ['#f4f2ec', 'neutral', true],
-  'off-white': ['#ece6d8', 'neutral', true],
-  ivory: ['#efe8d6', 'neutral', true],
-  cream: ['#ebe1c9', 'neutral', true],
-  ecru: ['#ddd3b8', 'neutral', true],
-  black: ['#1c1c1d', 'neutral', true],
-  grey: ['#8d8c8a', 'neutral', true],
-  gray: ['#8d8c8a', 'neutral', true],
-  'light grey': ['#bdbcb8', 'neutral', true],
-  charcoal: ['#3b3c3f', 'neutral', true],
-  silver: ['#b9bcc0', 'neutral', true],
-  gold: ['#b8943f', 'yellow', false],
-  navy: ['#1f2b45', 'blue', true],
-  indigo: ['#2c3a5c', 'blue', true],
-  denim: ['#4a6283', 'blue', true],
-  blue: ['#3d6aa8', 'blue', false],
-  'light blue': ['#a9c3df', 'blue', false],
-  'sky blue': ['#8fb8de', 'blue', false],
-  cobalt: ['#2a4fa0', 'blue', false],
-  teal: ['#24686b', 'green', false],
-  green: ['#3f7a4b', 'green', false],
-  olive: ['#5f6236', 'green', true],
-  khaki: ['#b2a57e', 'earth', true],
-  sage: ['#a3ae92', 'green', false],
-  'forest green': ['#2c4a33', 'green', false],
-  mint: ['#b5dcc4', 'green', false],
-  beige: ['#d6c6a8', 'earth', true],
-  sand: ['#cdb991', 'earth', true],
-  stone: ['#b9b2a3', 'neutral', true],
-  taupe: ['#8b7d6e', 'earth', true],
-  camel: ['#b7894f', 'earth', true],
-  tan: ['#bf9a6a', 'earth', true],
-  brown: ['#5c3d2a', 'earth', true],
-  chocolate: ['#3f2a20', 'earth', true],
-  cognac: ['#8e4a23', 'earth', true],
-  rust: ['#9c4a26', 'orange', false],
-  terracotta: ['#b2593a', 'orange', false],
-  orange: ['#d9762f', 'orange', false],
-  mustard: ['#c49a2c', 'yellow', false],
-  yellow: ['#e3c547', 'yellow', false],
-  red: ['#b3302f', 'red', false],
-  burgundy: ['#5e1f2a', 'red', false],
-  wine: ['#5a1e2c', 'red', false],
-  maroon: ['#5a1f22', 'red', false],
-  pink: ['#e3a6b5', 'pink', false],
-  blush: ['#e8c2bf', 'pink', false],
-  coral: ['#e27a68', 'pink', false],
-  fuchsia: ['#b8336a', 'pink', false],
-  lavender: ['#b7a8d4', 'purple', false],
-  lilac: ['#c4a9cf', 'purple', false],
-  purple: ['#5e3f7d', 'purple', false],
-  plum: ['#5b2f4e', 'purple', false],
-};
-
-const UNKNOWN: [string, string, boolean] = ['#a7a29a', 'other', true];
+// A color name the engine doesn't know ("heather", "multi") still gets a tile: a quiet greige, family 'other'.
+const UNKNOWN_HEX = '#a7a29a';
 
 function estimate(name: string, share: number): Swatch {
   const key = name.trim().toLowerCase();
-  // "dark wash", "light grey melange": fall back to the last word we know.
-  const [hex, family, neutral] = NAMED[key] ?? key.split(/\s+/).reverse().map((w) => NAMED[w]).find(Boolean) ?? UNKNOWN;
-  return { hex, name: key, family, neutral, share, oklch: [0, 0, 0] };
+  return swatchFromName(key, share) ?? { ...swatchFromHex(UNKNOWN_HEX, share), name: key, family: 'other', neutral: true };
 }
 
 /** The measured palette when there is one; otherwise an estimate from the item's color names (main color weighted). */
@@ -84,4 +28,77 @@ export function isLight(hex: string): boolean {
   };
   const l = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
   return l > 0.3;
+}
+
+// ---- the closet's colors, for Insights ----
+
+export interface ColorGroup {
+  name: string; // fashion color name, e.g. 'navy'
+  family: string;
+  neutral: boolean;
+  hex: string; // the group's mean color
+  oklch: [number, number, number];
+  ids: number[]; // items whose main color this is
+}
+
+export interface FamilyShare {
+  family: string;
+  hex: string; // the family's most common color in this closet
+  count: number;
+}
+
+export interface ClosetColors {
+  groups: ColorGroup[]; // most items first
+  families: FamilyShare[]; // largest first, at most `maxFamilies` (the tail folds into 'other')
+  read: string; // one line, e.g. "Mostly neutrals with blue and earth accents, so it's easy to mix."
+}
+
+const and = (words: string[]) => (words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
+
+/** Groups items by their main color's name (mean color per group) and reads the closet's palette in one line. */
+export function closetColors(items: { id: number; main: Swatch }[], maxFamilies = 6): ClosetColors {
+  const byName = new Map<string, { s: Swatch; ids: number[]; lab: [number, number, number] }>();
+  for (const { id, main } of items) {
+    const lab = oklchToOklab(main.oklch);
+    const g = byName.get(main.name);
+    if (!g) byName.set(main.name, { s: main, ids: [id], lab });
+    else {
+      g.ids.push(id);
+      g.lab = g.lab.map((v, n) => v + lab[n]!) as [number, number, number];
+    }
+  }
+  const groups = [...byName.values()]
+    .map(({ s, ids, lab }) => {
+      const oklch = oklabToOklch(lab.map((v) => v / ids.length) as [number, number, number]);
+      return { name: s.name, family: s.family, neutral: s.neutral, hex: oklchToHex(oklch), oklch, ids };
+    })
+    .sort((a, b) => b.ids.length - a.ids.length || a.name.localeCompare(b.name));
+
+  const byFamily = new Map<string, FamilyShare>();
+  for (const g of groups) {
+    const f = byFamily.get(g.family);
+    if (f) f.count += g.ids.length;
+    else byFamily.set(g.family, { family: g.family, hex: g.hex, count: g.ids.length }); // groups are sorted, so the first is the most common
+  }
+  const ranked = [...byFamily.values()].sort((a, b) => b.count - a.count);
+  const families = ranked.length > maxFamilies ? [...ranked.slice(0, maxFamilies - 1)] : ranked;
+  const tail = ranked.slice(families.length).reduce((n, f) => n + f.count, 0);
+  if (tail) {
+    const other = families.find((f) => f.family === 'other');
+    if (other) other.count += tail;
+    else families.push({ family: 'other', hex: UNKNOWN_HEX, count: tail });
+  }
+
+  return { groups, families, read: readPalette(items.map((i) => i.main), ranked) };
+}
+
+function readPalette(mains: Swatch[], families: FamilyShare[]): string {
+  if (mains.length === 0) return '';
+  // Fashion neutrals (navy, denim, olive and browns included) are what make pieces easy to combine.
+  const neutralShare = mains.filter((s) => s.neutral).length / mains.length;
+  const colors = families.filter((f) => f.family !== 'neutral' && f.family !== 'other').slice(0, 2).map((f) => f.family);
+  if (colors.length === 0) return 'All neutrals: everything goes with everything.';
+  if (neutralShare >= 0.6) return `Mostly neutrals with ${and(colors)} accents, so it’s easy to mix.`;
+  if (neutralShare >= 0.35) return `A mix of neutrals and color, led by ${and(colors)}.`;
+  return `Mostly color, led by ${and(colors)}. A few more neutrals would make it easier to mix.`;
 }

@@ -14,7 +14,7 @@ export async function geocodeCity(name: string, fetchImpl: typeof fetch = fetch)
     throw new Error(`City lookup for "${name}" failed: ${(err as Error).message}`);
   }
   const hit = body.results?.[0];
-  if (!hit) throw new Error(`No city matches "${name}". Try the plain city name, e.g. "Monterrey".`);
+  if (!hit) throw new Error(`No city matches "${name}". Try the plain city name, e.g. "Lisbon".`);
   return {
     // Set drops repeats like "Singapore, Singapore".
     name: [...new Set([hit.name, hit.admin1, hit.country].filter(Boolean))].join(', '),

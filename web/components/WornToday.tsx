@@ -1,6 +1,6 @@
 'use client';
 import { useOptimistic, useTransition, type CSSProperties } from 'react';
-import { likeOutfit, undoOutfit } from '@/lib/actions';
+import { clearToday, likeOutfit } from '@/lib/actions';
 import { byBody, capitalize, type Piece } from '@/lib/piece';
 import { Garment } from './Garment';
 import { HeartIcon } from './icons';
@@ -22,7 +22,7 @@ export function WornToday({ outfitId, liked, pieces }: { outfitId: number; liked
 
   const change = () =>
     start(async () => {
-      const res = await undoOutfit(outfitId);
+      const res = await clearToday();
       toast({ message: res.ok ? 'Today’s log is cleared. Pick again.' : res.error });
     });
 

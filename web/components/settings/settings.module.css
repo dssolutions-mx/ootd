@@ -1,0 +1,208 @@
+/* Settings: one quiet column of labeled rows, like the facts list on an item page. */
+
+.page {
+  display: grid;
+  gap: clamp(2.5rem, 2rem + 2vw, 3.5rem);
+  max-width: 40rem;
+}
+
+.section {
+  display: grid;
+  gap: 0.75rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--hairline);
+}
+.section > :global(.lede) {
+  font-size: var(--step--1);
+}
+
+.rows {
+  display: grid;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  min-height: 56px;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.row > :first-child {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--graphite);
+  font-size: var(--step--1);
+}
+.group {
+  margin-top: 1rem;
+  color: var(--graphite);
+  font-size: var(--step--1);
+  font-weight: 500;
+}
+
+.control {
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-s);
+  background: var(--wall-raised);
+  color: var(--ink);
+}
+.control:focus-visible {
+  outline-offset: 0;
+  border-color: var(--rinse);
+}
+.control[aria-invalid='true'] {
+  border-color: #a4372c;
+}
+input.control {
+  width: 100%;
+}
+input.num {
+  width: 5.5rem;
+  text-align: right;
+}
+.control:disabled {
+  opacity: 0.45;
+}
+
+/* A new row: a name field that takes the space, then the same controls as the rows above it. */
+.add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem 0 0.25rem;
+}
+.add input.control {
+  flex: 1 1 12rem;
+  width: auto;
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  margin-top: 0.75rem;
+}
+.footer :global(.error-text) {
+  flex-basis: 100%;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+.check input {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: var(--rinse);
+}
+
+/* ---------- city ---------- */
+
+.current {
+  font-size: var(--step-1);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.search {
+  display: flex;
+  gap: 0.5rem;
+}
+.search input {
+  flex: 1;
+}
+.match {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius-m);
+  background: var(--wall-sunk);
+}
+.match .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  align-items: center;
+}
+
+/* ---------- advanced ---------- */
+
+.advanced > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 48px;
+  font-size: var(--step-1);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.advanced > summary::-webkit-details-marker {
+  display: none;
+}
+.advanced > summary svg {
+  width: 1rem;
+  height: 1rem;
+  color: var(--graphite);
+  transition: rotate 0.2s var(--ease-out);
+}
+.advanced[open] > summary svg {
+  rotate: 180deg;
+}
+.advanced > div {
+  display: grid;
+  gap: 2.25rem;
+  margin-top: 1rem;
+}
+
+.bands {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--step--1);
+}
+.bands th {
+  padding: 0 0 0.4rem;
+  color: var(--graphite);
+  font-weight: 500;
+  text-align: left;
+}
+.bands td {
+  padding: 0.35rem 0.5rem 0.35rem 0;
+  border-top: 1px solid var(--hairline);
+  white-space: nowrap;
+}
+.bands td:last-child {
+  padding-right: 0;
+  text-align: right;
+}
+.bands select.control {
+  padding: 0 0.4rem;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+}
+.facts dt,
+.facts dd {
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.facts dt {
+  padding-right: 1.5rem;
+  color: var(--graphite);
+}

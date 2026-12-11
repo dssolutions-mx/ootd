@@ -1,0 +1,659 @@
+/* Scan and edit. Same gallery wall as the rest of the app: the photo is the work, the palette its color card,
+   the form its wall label. Rinse blue only marks what is selected or being picked. */
+
+.flow {
+  display: grid;
+  gap: 1.25rem;
+}
+.heading:focus {
+  outline: none; /* focused only to move screen readers and keyboards to the top of a new step */
+}
+
+/* ---------- capture ---------- */
+
+.capture {
+  display: grid;
+  gap: 1rem;
+  max-width: min(30rem, calc((100dvh - 22rem) * 0.8)); /* the 4:5 viewfinder plus the shutter fit on one screen */
+  min-width: min(100%, 17rem);
+}
+.capture[hidden] {
+  display: none;
+}
+
+.viewfinder {
+  position: relative;
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  border-radius: var(--radius-m);
+  background: var(--wall-sunk);
+}
+.video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Corner brackets inset from the frame edge: lay the piece inside them. */
+.guide {
+  --c: rgb(255 255 255 / 0.92);
+  --l: 1.75rem;
+  --w: 2px;
+  position: absolute;
+  inset: 7%;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--c), var(--c)) top left / var(--l) var(--w),
+    linear-gradient(var(--c), var(--c)) top left / var(--w) var(--l),
+    linear-gradient(var(--c), var(--c)) top right / var(--l) var(--w),
+    linear-gradient(var(--c), var(--c)) top right / var(--w) var(--l),
+    linear-gradient(var(--c), var(--c)) bottom left / var(--l) var(--w),
+    linear-gradient(var(--c), var(--c)) bottom left / var(--w) var(--l),
+    linear-gradient(var(--c), var(--c)) bottom right / var(--l) var(--w),
+    linear-gradient(var(--c), var(--c)) bottom right / var(--w) var(--l);
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.55));
+}
+
+.finderNote {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1.25rem;
+  padding: 2rem;
+  color: var(--graphite);
+  text-align: center;
+  text-wrap: pretty;
+}
+.finderActions {
+  display: grid;
+  gap: 0.75rem;
+  width: min(100%, 15rem);
+}
+.busy {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 0.85rem 1rem;
+  background: color-mix(in srgb, var(--wall-raised) 90%, transparent);
+  font-size: var(--step--1);
+  font-weight: 500;
+}
+.flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+  pointer-events: none;
+  animation: flash 0.35s ease-out;
+}
+@keyframes flash {
+  from {
+    opacity: 0.75;
+  }
+}
+
+.coach {
+  color: var(--graphite);
+  font-size: var(--step--1);
+  text-align: center;
+  text-wrap: balance;
+}
+.coach span {
+  white-space: nowrap;
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+}
+.controls > :first-child {
+  justify-self: start;
+}
+.controls > :last-child {
+  justify-self: end;
+}
+
+.shutter {
+  width: 76px;
+  height: 76px;
+  padding: 0;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: inset 0 0 0 4px var(--wall);
+  transition:
+    transform 0.12s var(--ease-out),
+    opacity 0.15s;
+}
+.shutter:active:not(:disabled) {
+  transform: scale(0.93);
+}
+.shutter:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.shutter:focus-visible {
+  outline-offset: 4px;
+  border-radius: 50%;
+}
+
+/* Upload and torch: an icon disc with its name under it, like the tab bar. */
+.side {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  min-width: 5.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--graphite);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.round {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--hairline);
+  border-radius: 50%;
+  color: var(--ink);
+}
+.side:hover .round {
+  border-color: var(--graphite);
+}
+.side[aria-pressed='true'] .round {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.fileBtn {
+  position: relative;
+  cursor: pointer;
+}
+.fileBtn:has(input:focus-visible),
+.side:focus-visible {
+  outline: 2px solid var(--rinse);
+  outline-offset: 3px;
+  border-radius: var(--radius-s);
+}
+.finderActions .touchOnly {
+  display: none; /* capture= only means something on phones; elsewhere it's the same file picker twice */
+}
+@media (pointer: coarse) {
+  .finderActions .touchOnly {
+    display: inline-flex;
+  }
+}
+
+/* ---------- review: photo and colors beside the label ---------- */
+
+.review {
+  display: grid;
+  gap: 2.25rem;
+}
+@media (min-width: 900px) {
+  .review {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: clamp(2rem, 5vw, 4.5rem);
+    align-items: start;
+  }
+  .media {
+    position: sticky;
+    top: 2rem;
+  }
+}
+
+.media {
+  display: grid;
+  gap: 0.9rem;
+  align-content: start;
+}
+
+.stage {
+  position: relative;
+  aspect-ratio: var(--ar);
+  width: min(100%, calc(66dvh * var(--ar)));
+}
+.photo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-m);
+  background: var(--wall-sunk);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.stage[data-mode] .photo {
+  cursor: crosshair;
+  touch-action: none; /* the finger picks instead of scrolling */
+}
+.placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: 2rem;
+  border-radius: var(--radius-m);
+  background: var(--wall-sunk);
+  color: var(--graphite);
+  text-align: center;
+}
+
+.marker,
+.reticle {
+  position: absolute;
+  translate: -50% -50%;
+  border-radius: 50%;
+  pointer-events: none;
+}
+/* Where the white reference was taken. */
+.marker {
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid #fff;
+  box-shadow:
+    0 0 0 2px var(--rinse),
+    0 1px 6px rgb(0 0 0 / 0.45);
+}
+.reticle {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 1.5px solid #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6);
+}
+
+.loupe {
+  position: absolute;
+  z-index: 5;
+  left: clamp(5.5rem, var(--x), calc(100% - 5.5rem)); /* stays on screen near the edges */
+  display: grid;
+  justify-items: center;
+  gap: 0.45rem;
+  translate: -50% calc(-100% - 2.5rem);
+  pointer-events: none;
+}
+.loupe[data-below] {
+  translate: -50% 2.5rem;
+}
+.lens {
+  position: relative;
+  width: 7.5rem;
+  height: 7.5rem;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--wall-sunk);
+  box-shadow:
+    0 0 0 3px var(--wall-raised),
+    0 0 0 4px var(--hairline),
+    0 14px 32px -10px rgb(0 0 0 / 0.5);
+}
+.lens canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.target {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  border: 2px solid #fff;
+  outline: 1px solid rgb(0 0 0 / 0.55);
+}
+.readout {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.75rem 0.3rem 0.35rem;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: var(--step--1);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.readout .hex {
+  font-weight: 400;
+  opacity: 0.7;
+}
+.dot {
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--on-ink);
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding: 0 0.85rem 0 0.7rem;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: none;
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+.tool:hover:not(:disabled) {
+  border-color: var(--graphite);
+}
+.tool[aria-pressed='true'] {
+  border-color: var(--rinse);
+  background: var(--rinse-wash);
+  color: var(--rinse);
+}
+/* Not a color tool: quieter, and out of the way at the end of the row. */
+.retake {
+  margin-left: auto;
+  border-color: transparent;
+  color: var(--graphite);
+}
+.retake:hover:not(:disabled) {
+  border-color: transparent;
+  color: var(--ink);
+}
+.tool:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.hint {
+  min-height: 2.8em; /* room for two lines, so the palette below doesn't jump */
+  color: var(--graphite);
+  font-size: var(--step--1);
+}
+
+.colors {
+  display: grid;
+  gap: 0.6rem;
+}
+.calib {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.6rem;
+  min-height: 44px;
+  font-size: var(--step--1);
+  font-weight: 500;
+}
+.calib::before {
+  content: '';
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--graphite);
+}
+.calib[data-on]::before {
+  background: var(--ink);
+  box-shadow: none;
+}
+.tip {
+  color: var(--graphite);
+  font-size: var(--step--1);
+  max-width: 50ch;
+}
+
+.palette {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0.25rem 0;
+}
+/* A color-card row: the patch, its name, its share of the piece. */
+.swatch {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  column-gap: 1rem;
+  row-gap: 0.5rem;
+  align-items: center;
+  width: calc(100% + 1rem);
+  min-height: 64px;
+  margin: 0 -0.5rem;
+  padding: 0.5rem;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: none;
+  text-align: left;
+}
+.swatch:hover {
+  background: var(--wall-sunk);
+}
+.swatch[aria-pressed='true'] {
+  background: var(--rinse-wash);
+}
+.patch {
+  grid-row: 1 / 3;
+  width: 3rem;
+  height: 3rem;
+  border-radius: var(--radius-s);
+  box-shadow: inset 0 0 0 1px var(--tile-edge);
+}
+.swatch[aria-pressed='true'] .patch {
+  box-shadow:
+    0 0 0 2px var(--wall),
+    0 0 0 4px var(--rinse);
+}
+.swatchName {
+  display: block;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.swatchMeta {
+  display: block;
+  color: var(--graphite);
+  font-size: var(--step--1);
+}
+.share {
+  color: var(--graphite);
+  font-size: var(--step--1);
+}
+.bar {
+  grid-column: 2 / 4;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--hairline);
+}
+.bar i {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+}
+.swatchActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+}
+
+/* ---------- saved ---------- */
+
+.thumb {
+  width: 9rem;
+}
+
+/* ---------- label ---------- */
+
+.fields {
+  display: grid;
+  gap: 2rem;
+  align-content: start;
+}
+.group {
+  display: grid;
+  gap: 0.7rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.legend {
+  padding: 0;
+  font-weight: 600;
+}
+fieldset > .legend {
+  margin-bottom: 0.7rem; /* a legend isn't a grid item, so the gap doesn't reach it */
+}
+.optional {
+  color: var(--graphite);
+  font-weight: 400;
+}
+.help {
+  max-width: 60ch;
+  color: var(--graphite);
+  font-size: var(--step--1);
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.choice {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0 0.95rem;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: none;
+  color: var(--graphite);
+  font-size: var(--step--1);
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+.choice:hover {
+  border-color: var(--graphite);
+  color: var(--ink);
+}
+.choice:has(:checked),
+.choice[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.choice:has(:focus-visible) {
+  outline: 2px solid var(--rinse);
+  outline-offset: 2px;
+}
+.choice svg {
+  width: 1.6rem;
+  height: 1.6rem;
+  margin-left: -0.4rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+/* 1 to 5, read left to right like the scale dots on the item page. */
+.segments {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-m);
+}
+.segment {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 0.2rem;
+  min-height: 68px;
+  padding: 0.45rem 0.2rem;
+  border-left: 1px solid var(--hairline);
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+}
+.segment:first-child {
+  border-left: 0;
+}
+.segment:hover {
+  background: var(--wall-sunk);
+}
+.segment:has(:checked) {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.segment:has(:focus-visible) {
+  outline: 2px solid var(--rinse);
+  outline-offset: -4px;
+}
+.segNum {
+  font-family: var(--font-display);
+  font-size: var(--step-1);
+  line-height: 1;
+}
+.segLabel {
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  opacity: 0.8;
+}
+
+.input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 1rem;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-m);
+  background: var(--wall-raised);
+  font: inherit;
+  color: inherit;
+}
+textarea.input {
+  padding: 0.75rem 1rem;
+  resize: vertical;
+}
+.input::placeholder {
+  color: var(--graphite);
+}
+.input:focus-visible {
+  outline-offset: 0;
+  border-color: var(--rinse);
+}
+.input:disabled {
+  opacity: 0.5;
+}
+
+.wash {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.wash .input {
+  width: 5rem;
+  text-align: center;
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+.check input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--ink);
+}

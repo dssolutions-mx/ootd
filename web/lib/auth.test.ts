@@ -22,7 +22,15 @@ test('passcode compare, redirect target and mode', () => {
   assert.equal(safeNext('//evil.example'), '/');
   assert.equal(safeNext('/\\evil.example'), '/');
   assert.equal(safeNext('https://evil.example'), '/');
+  assert.equal(safeNext('/\t/evil.example'), '/', 'browsers drop the tab: //evil.example');
+  assert.equal(safeNext('/\n/evil.example'), '/');
+  assert.equal(safeNext('/%09/evil.example'), '/%09/evil.example', 'encoded, it stays a harmless local path');
+  assert.equal(safeNext('/settings#city'), '/settings#city');
   assert.equal(authMode({ NODE_ENV: 'development' }), 'open');
   assert.equal(authMode({ NODE_ENV: 'production' }), 'unconfigured');
-  assert.equal(authMode({ NODE_ENV: 'production', OOTD_PASSCODE: 'x' }), 'locked');
+  assert.equal(authMode({ NODE_ENV: 'staging' } as unknown as NodeJS.ProcessEnv), 'unconfigured', 'fails closed outside next dev');
+  assert.equal(authMode({ NODE_ENV: 'test' }), 'unconfigured');
+  assert.equal(authMode({ NODE_ENV: 'production', OOTD_PASSCODE: '123456' }), 'unconfigured', 'too short to resist guessing');
+  assert.equal(authMode({ NODE_ENV: 'production', OOTD_PASSCODE: 'correct horse battery' }), 'locked');
+  assert.equal(authMode({ NODE_ENV: 'development', OOTD_PASSCODE: 'correct horse battery' }), 'locked');
 });

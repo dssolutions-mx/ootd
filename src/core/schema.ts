@@ -49,6 +49,12 @@ const STATEMENTS = [
   // Added after v0.1 drafts; `add column if not exists` keeps older databases in step.
   `alter table items add column if not exists palette jsonb not null default '[]'::jsonb`,
   `alter table items add column if not exists washed_at timestamptz`,
+  // The web app's login throttle: one row, updated under its row lock, so concurrent guesses can't slip past the count.
+  `create table if not exists login_throttle (
+    id int primary key check (id = 1),
+    window_start timestamptz not null,
+    attempts int not null
+  )`,
 ];
 
 /** Creates the schema. Safe to run any number of times. */

@@ -3,23 +3,48 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { cache } from 'react';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { openDb } from '@ootd/adapters/db.ts';
 import { openPhotoStore } from '@ootd/adapters/photos.ts';
 import * as repo from '@ootd/core/repo.ts';
 import { daysBetween, isDirty, todayIn } from '@ootd/core/rules.ts';
 import { migrate } from '@ootd/core/schema.ts';
+import { ootdHome } from '@ootd/core/paths.ts';
 import { mergeSettings } from '@ootd/core/settings.ts';
 import type { Db, Item, PhotoStore, Settings } from '@ootd/types.ts';
 import { authMode, SESSION_COOKIE, verifySessionToken } from './auth';
 import { swatchesFor } from './colors';
 import type { Piece } from './piece';
 
-// Vercel's Neon and Blob integrations set the generic names; the core only reads the namespaced ones.
-const ootdEnv = (): NodeJS.ProcessEnv => ({
-  ...process.env,
-  OOTD_DATABASE_URL: process.env.OOTD_DATABASE_URL ?? process.env.DATABASE_URL,
-  OOTD_BLOB_READ_WRITE_TOKEN: process.env.OOTD_BLOB_READ_WRITE_TOKEN ?? process.env.BLOB_READ_WRITE_TOKEN,
-});
+// Same configuration as the CLI: $OOTD_HOME/.env fills gaps (it never overrides the real environment).
+let envLoaded = false;
+function loadOotdEnv() {
+  if (envLoaded) return;
+  envLoaded = true;
+  const file = join(ootdHome(), '.env');
+  if (existsSync(file)) process.loadEnvFile(file);
+}
+
+// The core only reads namespaced variables. On Vercel, the project's Neon and Blob integrations set the
+// generic names and the project is dedicated to ootd, so those count there; anywhere else a generic
+// DATABASE_URL may belong to another project and is ignored.
+const ootdEnv = (): NodeJS.ProcessEnv => {
+  loadOotdEnv();
+  const onVercel = Boolean(process.env.VERCEL);
+  const env = {
+    ...process.env,
+    OOTD_DATABASE_URL: process.env.OOTD_DATABASE_URL ?? (onVercel ? process.env.DATABASE_URL : undefined),
+    OOTD_BLOB_READ_WRITE_TOKEN: process.env.OOTD_BLOB_READ_WRITE_TOKEN ?? (onVercel ? process.env.BLOB_READ_WRITE_TOKEN : undefined),
+  };
+  // Vercel's filesystem is thrown away between invocations: local mode there would silently lose the closet.
+  if (process.env.VERCEL && (!env.OOTD_DATABASE_URL || !env.OOTD_BLOB_READ_WRITE_TOKEN)) {
+    throw new Error(
+      'On Vercel, ootd needs a Neon database (DATABASE_URL) and a private Blob store (BLOB_READ_WRITE_TOKEN) connected to the project. See docs/setup-web.md.',
+    );
+  }
+  return env;
+};
 
 // One Db per server process, kept on globalThis so dev hot reloads reuse it (PGlite is locked to a single opener).
 const shared = globalThis as typeof globalThis & { __ootdDb?: Promise<Db>; __ootdPhotos?: PhotoStore };
@@ -59,6 +84,12 @@ export async function requireAuth(): Promise<void> {
 export const getSettings = cache(async (): Promise<Settings> => mergeSettings(await repo.getStoredSettings(await getDb())));
 
 export const getToday = cache(async (): Promise<string> => todayIn((await getSettings()).city?.timezone));
+
+/**
+ * The owner's day comes from their city's timezone. A deployed server's clock is UTC, so without a city an
+ * evening outfit would be logged for tomorrow. Locally the machine's clock is the owner's, so it's fine.
+ */
+export const needsCity = cache(async (): Promise<boolean> => Boolean(process.env.VERCEL) && !(await getSettings()).city);
 
 /** The client-safe view of an item: resolved swatches and a photo URL on our authenticated route. */
 export function toPiece(item: Item, today: string): Piece {

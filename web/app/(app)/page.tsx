@@ -9,7 +9,7 @@ import { TodayView } from '@/components/TodayView';
 import { WornToday } from '@/components/WornToday';
 import { article, formatDay, plural, weatherSentence } from '@/lib/format';
 import type { Piece } from '@/lib/piece';
-import { getDb, getSettings, getToday, requireAuth, toPiece } from '@/lib/server';
+import { getDb, getSettings, getToday, needsCity, requireAuth, toPiece } from '@/lib/server';
 
 export default async function TodayPage({ searchParams }: PageProps<'/'>) {
   await requireAuth();
@@ -25,6 +25,7 @@ export default async function TodayPage({ searchParams }: PageProps<'/'>) {
   const city = settings.city?.name.split(',')[0] ?? null;
 
   if (!items.some((i) => i.status === 'active')) return <EmptyCloset />;
+  if (await needsCity()) return <CityFirst />;
 
   const worn = loggedToday[0];
   if (worn) {
@@ -83,6 +84,21 @@ export default async function TodayPage({ searchParams }: PageProps<'/'>) {
 function WeatherLine({ weather, city }: { weather: Weather | null; city: string | null }) {
   if (weather && city) return <>{weatherSentence(weather, city)}</>;
   return null;
+}
+
+/** On a deployment the server's clock is UTC: the owner's city decides when their day starts. */
+function CityFirst() {
+  return (
+    <div className="message">
+      <h1 className="display">Where are you getting dressed?</h1>
+      <p className="lede">Set your city once. It decides when your day starts (so tonight’s outfit isn’t logged for tomorrow) and the weather ootd dresses you for.</p>
+      <div className="actions">
+        <Link href="/settings" className="btn btn-ink">
+          Set your city
+        </Link>
+      </div>
+    </div>
+  );
 }
 
 function EmptyCloset() {

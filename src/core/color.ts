@@ -472,6 +472,137 @@ function midLightness(c: Cluster, labs: Lab[], w: number[]): Lab {
   return meanLab(labs, mid.length ? mid : sorted, w);
 }
 
+interface Grid {
+  cols: number;
+  cell: number[];
+  sampleAt: Map<number, number>;
+}
+
+function neighbours(i: number, g: Grid): (number | undefined)[] {
+  const key = g.cell[i]!;
+  const col = key % g.cols;
+  const out: (number | undefined)[] = [];
+  for (let dy = -1; dy <= 1; dy++)
+    for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const c = col + dx;
+      out.push(c < 0 || c >= g.cols ? undefined : g.sampleAt.get(key + dy * g.cols + dx));
+    }
+  return out;
+}
+
+/**
+ * Background removal also deletes garment parts that happen to match the sheet: the white stripes of a
+ * navy-and-white shirt on a white bed. Those are thin bands enclosed by the garment, so a morphological
+ * closing of the garment mask (grow by `r` samples, then shrink back) puts them back, while the outline
+ * and anything wider than ~2r (the gap between sleeve and body) stays background.
+ */
+function closeGaps(garment: number[], g: Grid, rows: number, r = 2): number[] {
+  const { cols } = g;
+  const at = (x: number, y: number, m: Uint8Array) => (x >= 0 && x < cols && y >= 0 && y < rows ? m[y * cols + x]! : 0);
+  const mask = new Uint8Array(rows * cols);
+  for (const i of garment) mask[g.cell[i]!] = 1;
+  const grown = new Uint8Array(rows * cols);
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < cols; x++) {
+      let hit = 0;
+      for (let dy = -r; dy <= r && !hit; dy++) for (let dx = -r; dx <= r && !hit; dx++) hit = at(x + dx, y + dy, mask);
+      grown[y * cols + x] = hit;
+    }
+  const closed: number[] = [];
+  for (const [key, i] of g.sampleAt) {
+    if (mask[key]) {
+      closed.push(i);
+      continue;
+    }
+    const x = key % cols;
+    const y = (key - x) / cols;
+    let all = 1;
+    for (let dy = -r; dy <= r && all; dy++)
+      for (let dx = -r; dx <= r && all; dx++) {
+        const xx = x + dx;
+        const yy = y + dy;
+        if (xx < 0 || xx >= cols || yy < 0 || yy >= rows) continue; // the frame edge doesn't erode
+        all = grown[yy * cols + xx]!;
+      }
+    if (all) closed.push(i);
+  }
+  return closed.sort((a, b) => a - b);
+}
+
+/** 1 for garment samples within two grid steps of the background (or the frame), else 0. */
+function edgeRings(garment: number[], g: Grid, n: number): Uint8Array {
+  const inGarment = new Uint8Array(n);
+  for (const i of garment) inGarment[i] = 1;
+  const ring1 = new Uint8Array(n);
+  for (const i of garment) if (neighbours(i, g).some((j) => j === undefined || !inGarment[j])) ring1[i] = 1;
+  const rings = Uint8Array.from(ring1);
+  for (const i of garment) if (!ring1[i] && neighbours(i, g).some((j) => j !== undefined && ring1[j])) rings[i] = 1;
+  return rings;
+}
+
+/**
+ * A garment casts a soft shadow on the sheet. It survives background removal (it's darker than the
+ * sheet) but it's just the sheet's own color, dimmer, hugging the garment's outline: same tint as the
+ * background, lower lightness, a minor share, mostly within two samples of the background.
+ * A grey garment on a white sheet has the same tint, but it's the main color and has an interior.
+ */
+function dropCastShadows(clusters: Cluster[], bg: Lab, edge: Uint8Array): Cluster[] {
+  const total = clusters.reduce((s, c) => s + c.weight, 0);
+  const [Lb, ab, bb] = bg;
+  const kept = clusters.filter((c) => {
+    const [L, a, b] = c.center;
+    if (!(L < Lb - 0.02 && L > Lb - 0.45) || c.weight > 0.3 * total) return true;
+    const tint = Math.hypot(a / Math.max(L, 0.15) - ab / Math.max(Lb, 0.15), b / Math.max(L, 0.15) - bb / Math.max(Lb, 0.15)) * ((L + Lb) / 2);
+    if (tint > 0.03) return true;
+    const nearEdge = c.members.reduce((n, i) => n + edge[i]!, 0) / c.members.length;
+    return nearEdge < 0.6;
+  });
+  return kept.length ? kept : clusters;
+}
+
+const toSrgb01 = (lab: Lab): Rgb => oklabToLinear(lab).map((v) => fromLinear(clamp(v, 0, 1)) / 255) as Rgb;
+
+/**
+ * Where two colors meet (stripes, prints), lens blur and JPEG make a thin band of in-between pixels
+ * that clusters into a fake third color. A minor cluster lying on the straight line between two bigger
+ * ones (in encoded sRGB, where the blending happens), with almost no interior pixels of its own, is
+ * such a blend: its share goes back to the two colors it came from. A real third color (light blue next
+ * to navy and white) sits well off that line, and a real block of color has an interior.
+ */
+function foldBlends(clusters: Cluster[], g: Grid): Cluster[] {
+  const cs = clusters.toSorted((a, b) => b.weight - a.weight).map((c) => ({ ...c }));
+  const total = cs.reduce((s, c) => s + c.weight, 0);
+  const label = new Map<number, number>();
+  for (let k = cs.length - 1; k >= 2; k--) {
+    const c = cs[k]!;
+    if (c.weight > 0.2 * total) continue;
+    const p = toSrgb01(c.center);
+    let best: { i: number; j: number; t: number; dist: number } | null = null;
+    for (let i = 0; i < k; i++)
+      for (let j = i + 1; j < k; j++) {
+        const A = toSrgb01(cs[i]!.center);
+        const B = toSrgb01(cs[j]!.center);
+        const d = B.map((v, n) => v - A[n]!);
+        const dd = d.reduce((s, v) => s + v * v, 0);
+        if (dd < 0.25 ** 2) continue; // the parents must be clearly different colors
+        const t = p.reduce((s, v, n) => s + (v - A[n]!) * d[n]!, 0) / dd;
+        if (t < 0.1 || t > 0.9) continue;
+        const dist = Math.hypot(...p.map((v, n) => v - (A[n]! + t * d[n]!)));
+        if (dist < 0.045 && (!best || dist < best.dist)) best = { i, j, t, dist };
+      }
+    if (!best) continue;
+    label.clear();
+    for (const m of c.members) label.set(m, 1);
+    const interior = c.members.filter((m) => neighbours(m, g).every((n) => n !== undefined && label.has(n))).length / c.members.length;
+    if (interior >= 0.3) continue;
+    cs[best.i]!.weight += c.weight * (1 - best.t);
+    cs[best.j]!.weight += c.weight * best.t;
+    cs.splice(k, 1);
+  }
+  return cs;
+}
+
 /**
  * Measure a garment's colors from a photo of ONE garment (laid flat or hanging).
  * Grid-samples ≤15k pixels, detects a plain background from the border, white-balances against it
@@ -497,10 +628,16 @@ export function extractPalette(
   const rgb: Rgb[] = []; // linear
   const weight: number[] = [];
   const border: number[] = [];
+  const cols = Math.ceil((width - (step >> 1)) / step);
+  const cell: number[] = []; // sample index → grid cell (row * cols + col)
+  const sampleAt = new Map<number, number>(); // grid cell → sample index
   for (let y = step >> 1; y < height; y += step) {
     for (let x = step >> 1; x < width; x += step) {
       const p = (y * width + x) * channels;
       if (channels === 4 && data[p + 3]! < 128) continue;
+      const key = ((y - (step >> 1)) / step) * cols + (x - (step >> 1)) / step;
+      cell.push(key);
+      sampleAt.set(key, rgb.length);
       if (x < bw || x >= width - bw || y < bh || y >= height - bh) border.push(rgb.length);
       rgb.push([LINEAR[data[p]!]!, LINEAR[data[p + 1]!]!, LINEAR[data[p + 2]!]!]);
       const dx = (x + 0.5) / width - 0.5;
@@ -521,7 +658,7 @@ export function extractPalette(
     const rms = Math.sqrt(bgMembers.reduce((s, i) => s + bgDist(labs[i]!, bg) ** 2, 0) / bgMembers.length);
     const cutoff = clamp(3 * rms, 0.04, 0.1);
     const kept = garment.filter((i) => bgDist(labs[i]!, bg) > cutoff);
-    if (kept.length >= MIN_COVERAGE * labs.length) garment = kept;
+    if (kept.length >= MIN_COVERAGE * labs.length) garment = closeGaps(kept, { cols, cell, sampleAt }, Math.ceil((height - (step >> 1)) / step));
     else bgMembers = null;
   }
 
@@ -549,7 +686,10 @@ export function extractPalette(
   const coverage = round(garment.length / labs.length, 3);
 
   // 4–5. Cluster the center-weighted garment pixels, merge shading variants, describe each by its mid-lightness pixels.
-  const clusters = mergeShading(kmeans(labs, weight, garment, K), labs, weight);
+  let clusters = mergeShading(kmeans(labs, weight, garment, K), labs, weight);
+  const grid = { cols, cell, sampleAt };
+  if (bgMembers) clusters = dropCastShadows(clusters, meanLab(labs, bgMembers), edgeRings(garment, grid, labs.length));
+  clusters = foldBlends(clusters, grid);
   const total = clusters.reduce((s, c) => s + c.weight, 0);
   const byName = new Map<string, { lab: Lab; share: number }>();
   for (const c of clusters) {

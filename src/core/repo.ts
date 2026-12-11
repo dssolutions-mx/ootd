@@ -247,3 +247,25 @@ export async function recentWears(db: Db, itemId: number, limit = 10): Promise<D
   );
   return rows.map((r) => r.worn_on);
 }
+
+// ---- login throttle (web app) ----
+
+/**
+ * Counts a login attempt in the current window and returns how many there have been in it, this one
+ * included. One upserted row under its row lock: parallel attempts each get a distinct count.
+ */
+export async function noteLoginAttempt(db: Db, windowMinutes: number): Promise<number> {
+  const [row] = await db.query<{ attempts: number }>(
+    `insert into login_throttle (id, window_start, attempts) values (1, now(), 1)
+     on conflict (id) do update set
+       attempts = case when login_throttle.window_start < now() - make_interval(mins => $1) then 1 else login_throttle.attempts + 1 end,
+       window_start = case when login_throttle.window_start < now() - make_interval(mins => $1) then now() else login_throttle.window_start end
+     returning attempts`,
+    [windowMinutes],
+  );
+  return row!.attempts;
+}
+
+export async function clearLoginAttempts(db: Db): Promise<void> {
+  await db.query('update login_throttle set attempts = 0');
+}

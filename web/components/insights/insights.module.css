@@ -1,0 +1,299 @@
+/* Insights: the closet's own colors are the only loud thing; every other mark is ink on the wall. */
+
+.page {
+  display: grid;
+  gap: clamp(2.75rem, 2rem + 3vw, 4.5rem);
+}
+
+.head {
+  display: grid;
+  gap: 1rem;
+}
+
+/* Worn share of the closet: ink on a sunk track, the sentence above carries the number. */
+.rail {
+  max-width: 28rem;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--wall-sunk);
+}
+.rail span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ink);
+}
+
+.sections {
+  display: grid;
+  gap: clamp(2.75rem, 2rem + 3vw, 4rem) 4.5rem;
+}
+@media (min-width: 1040px) {
+  .sections {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wide {
+    grid-column: 1 / -1;
+  }
+}
+
+.section {
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--hairline);
+}
+.section > :global(.lede) {
+  margin-bottom: 0.75rem;
+}
+
+.caption {
+  min-height: 3.2em;
+}
+.caption a {
+  color: var(--ink);
+}
+
+/* ---------- wear calendar ---------- */
+
+/* One grid for every week, so all columns share the same day rows; each week is a column of 8 (month, then Mon..Sun). */
+.calendar {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: 1.1rem repeat(7, auto);
+  grid-template-columns: 2.25rem repeat(var(--weeks), minmax(0, 1fr));
+  gap: 3px;
+  max-width: 27rem;
+  margin-bottom: 0.5rem;
+}
+.week {
+  display: contents;
+}
+.axis {
+  align-self: center;
+  color: var(--graphite);
+  font-size: 0.6875rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+.day {
+  aspect-ratio: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: var(--wall-sunk);
+}
+.day[data-worn] {
+  background: color-mix(in srgb, var(--ink) 80%, var(--wall));
+  transition: background-color 0.15s;
+}
+.day[data-worn]:hover {
+  background: var(--ink);
+}
+.day[data-today] {
+  box-shadow: inset 0 0 0 1.5px var(--graphite);
+}
+.day[aria-expanded='true'] {
+  background: var(--ink);
+  box-shadow:
+    0 0 0 2px var(--wall),
+    0 0 0 3.5px var(--rinse);
+}
+.piece {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+/* ---------- forgotten pieces ---------- */
+
+.tile {
+  display: grid;
+  gap: 0.4rem;
+  text-decoration: none;
+  scroll-snap-align: start;
+}
+
+/* Snap tiles to the text edge, not the screen edge. */
+.section :global(.slot-row) {
+  scroll-padding-inline: var(--gutter);
+}
+@media (min-width: 960px) {
+  /* The edge-to-edge scroll is for phones; on desktop the row lines up with its heading. */
+  .section :global(.slot-row) {
+    margin: 0;
+    padding-inline: 0;
+    scroll-padding-inline: 0;
+  }
+}
+
+/* ---------- meter lists (most worn, categories) ---------- */
+
+.meters {
+  display: grid;
+  gap: 0.9rem;
+}
+.meter {
+  display: grid;
+  grid-template-columns: minmax(6rem, 10rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+}
+.worn {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.85rem;
+  text-decoration: none;
+}
+.worn :global(.garment) {
+  aspect-ratio: 1;
+}
+.worn :global(.swatch-tile) {
+  --tooth: 3px;
+}
+.worn :global(.swatch-tile) svg {
+  width: 62%;
+}
+.wornName {
+  font-weight: 600;
+  line-height: 1.3;
+}
+.worn:hover .wornName {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+.barRow {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.3rem;
+  color: var(--graphite);
+  font-size: var(--step--1);
+  white-space: nowrap;
+}
+.bar {
+  height: 10px;
+  min-width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: color-mix(in srgb, var(--ink) 80%, var(--wall));
+}
+
+/* ---------- colors ---------- */
+
+.colors {
+  display: grid;
+  gap: 2rem;
+  align-items: start;
+}
+@media (min-width: 720px) {
+  .colors {
+    grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
+    gap: 3rem;
+  }
+}
+
+.wheel svg {
+  display: block;
+  width: 100%;
+  max-width: 22rem;
+  height: auto;
+  overflow: visible;
+}
+.guide {
+  fill: none;
+  stroke: var(--hairline);
+  stroke-width: 1;
+}
+.rim {
+  fill: var(--graphite);
+  font-size: 11.5px;
+}
+.dot {
+  cursor: pointer;
+  outline: none;
+}
+/* A 2px ring in the wall color keeps overlapping dots apart; the edge keeps white (or black, in dark mode) visible on the wall. */
+.ring {
+  fill: var(--wall);
+}
+.mark {
+  stroke: var(--tile-outline);
+  stroke-width: 1;
+}
+.sel {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 1.75;
+}
+.dot:hover .sel {
+  stroke: var(--graphite);
+}
+.dot[aria-expanded='true'] .sel,
+.dot:focus-visible .sel {
+  stroke: var(--rinse);
+}
+
+.families {
+  display: grid;
+  gap: 0.85rem;
+  align-content: start;
+}
+/* One whole split into families: each block its own color from the closet, share printed when it fits. */
+.famBar {
+  display: flex;
+  gap: 2px;
+  height: 28px;
+}
+.famBar span {
+  display: flex;
+  align-items: center;
+  min-width: 3px;
+  padding: 0 0.45rem;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--tile-edge);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.1rem;
+  font-size: var(--step--1);
+}
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.legend b {
+  font-weight: 600;
+}
+
+.list summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--graphite);
+  font-size: var(--step--1);
+  font-weight: 500;
+  cursor: pointer;
+}
+.list summary:hover {
+  color: var(--ink);
+}
+.list ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 0.4rem 1rem;
+  font-size: var(--step--1);
+}
+.list li {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}

@@ -7,10 +7,17 @@ const SESSION_MS = SESSION_DAYS * 86_400_000;
 
 export type AuthMode = 'open' | 'locked' | 'unconfigured';
 
-/** open: no passcode in development. locked: passcode required. unconfigured: no passcode in production (setup page only). */
+/** Long enough that, at the login throttle's rate, guessing it would take longer than anyone's closet matters. */
+export const MIN_PASSCODE_LENGTH = 12;
+
+/**
+ * locked: a passcode is set and long enough. open: no passcode, and only under `next dev` (NODE_ENV exactly
+ * 'development'); anything else fails closed. unconfigured: the setup page only.
+ */
 export function authMode(env: NodeJS.ProcessEnv = process.env): AuthMode {
-  if (env.OOTD_PASSCODE) return 'locked';
-  return env.NODE_ENV === 'production' ? 'unconfigured' : 'open';
+  const passcode = env.OOTD_PASSCODE;
+  if (passcode) return passcode.length >= MIN_PASSCODE_LENGTH ? 'locked' : 'unconfigured';
+  return env.NODE_ENV === 'development' ? 'open' : 'unconfigured';
 }
 
 // The signing key is derived from the passcode, so changing the passcode invalidates every session.
@@ -45,7 +52,17 @@ export function passcodeMatches(input: string, passcode: string): boolean {
   return timingSafeEqual(digest(input), digest(passcode));
 }
 
-/** Only same-site relative paths survive as a post-login destination. */
+/**
+ * Only same-site paths survive as a post-login destination. Resolved the way a browser would (it drops tabs
+ * and newlines, so "/\t/evil.example" means "//evil.example"), then kept only if it stayed on our origin.
+ */
 export function safeNext(next: unknown): string {
-  return typeof next === 'string' && /^\/(?![/\\])/.test(next) ? next : '/';
+  if (typeof next !== 'string' || !next.startsWith('/')) return '/';
+  try {
+    const base = 'http://ootd.invalid';
+    const url = new URL(next, base);
+    return url.origin === base ? url.pathname + url.search + url.hash : '/';
+  } catch {
+    return '/';
+  }
 }

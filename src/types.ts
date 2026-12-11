@@ -99,7 +99,7 @@ export interface City {
   name: string;
   latitude: number;
   longitude: number;
-  timezone: string; // IANA, e.g. "America/Monterrey"
+  timezone: string; // IANA, e.g. "Europe/Lisbon"
 }
 
 export interface Settings {

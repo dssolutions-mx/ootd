@@ -102,7 +102,7 @@ to `retire`, which keeps the history.
 → `Report`
 
 ### `ootd settings` · `ootd settings set <key> <json>`
-- `settings set city "Monterrey"` looks up the city, so the value can be a plain name.
+- `settings set city "Lisbon"` looks up the city, so the value can be a plain name.
 - Every other key takes JSON, for example:
   `settings set routine '{"mon":"office",...}'` or `settings set repeat_window_days 14`.
 

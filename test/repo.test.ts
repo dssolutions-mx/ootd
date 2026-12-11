@@ -18,7 +18,7 @@ before(async () => {
   await migrate(db); // idempotent
 });
 after(() => db.close());
-beforeEach(() => db.query('truncate items, outfits, outfit_items, rejections, settings restart identity cascade'));
+beforeEach(() => db.query('truncate items, outfits, outfit_items, rejections, settings, login_throttle restart identity cascade'));
 
 const add = (over: Partial<NewItem> & { wears_before_wash?: number | null } = {}) =>
   repo.insertItem(db, {
@@ -276,4 +276,15 @@ test('undoing an outfit from before the last wash leaves the wash count alone', 
   assert.equal((await repo.getItem(db, shirt.id))!.wears_since_wash, 1);
   await repo.deleteOutfit(db, first.id);
   assert.equal((await repo.getItem(db, shirt.id))!.wears_since_wash, 1, 'the post-wash wear still counts');
+});
+
+test('login throttle counts attempts in a window and resets', async () => {
+  assert.equal(await repo.noteLoginAttempt(db, 10), 1);
+  assert.equal(await repo.noteLoginAttempt(db, 10), 2);
+  const parallel = await Promise.all(Array.from({ length: 5 }, () => repo.noteLoginAttempt(db, 10)));
+  assert.deepEqual(parallel.toSorted((a, b) => a - b), [3, 4, 5, 6, 7], 'each attempt gets its own count');
+  await repo.clearLoginAttempts(db);
+  assert.equal(await repo.noteLoginAttempt(db, 10), 1);
+  await db.query(`update login_throttle set window_start = now() - interval '11 minutes'`);
+  assert.equal(await repo.noteLoginAttempt(db, 10), 1, 'a new window starts fresh');
 });

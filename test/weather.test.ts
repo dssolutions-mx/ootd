@@ -16,16 +16,16 @@ function stubFetch(respond: () => Response | Promise<Response>) {
 }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
-const monterrey: City = { name: 'Monterrey, Nuevo León, Mexico', latitude: 25.67, longitude: -100.31, timezone: 'America/Monterrey' };
+const lisbon: City = { name: 'Lisbon, Portugal', latitude: 38.72, longitude: -9.14, timezone: 'Europe/Lisbon' };
 
 test('geocodeCity returns name with region and country, coordinates and timezone', async () => {
   const { urls, fetchImpl } = stubFetch(() =>
-    json({ results: [{ name: 'Monterrey', admin1: 'Nuevo León', country: 'Mexico', latitude: 25.67, longitude: -100.31, timezone: 'America/Monterrey' }] }),
+    json({ results: [{ name: 'Lisbon', admin1: 'Lisbon', country: 'Portugal', latitude: 38.72, longitude: -9.14, timezone: 'Europe/Lisbon' }] }),
   );
-  assert.deepEqual(await geocodeCity('Monterrey', fetchImpl), monterrey);
+  assert.deepEqual(await geocodeCity('Lisbon', fetchImpl), lisbon);
   const url = urls[0]!;
   assert.equal(url.origin + url.pathname, 'https://geocoding-api.open-meteo.com/v1/search');
-  assert.equal(url.searchParams.get('name'), 'Monterrey');
+  assert.equal(url.searchParams.get('name'), 'Lisbon');
   assert.equal(url.searchParams.get('count'), '1');
 });
 
@@ -40,15 +40,15 @@ test('geocodeCity throws a clear error when nothing matches', async () => {
 });
 
 test('geocodeCity throws a clear error when the request fails', async () => {
-  await assert.rejects(geocodeCity('Monterrey', stubFetch(() => json({}, 500)).fetchImpl), /City lookup for "Monterrey" failed: HTTP 500/);
-  await assert.rejects(geocodeCity('Monterrey', stubFetch(() => Promise.reject(new TypeError('fetch failed'))).fetchImpl), /failed: fetch failed/);
+  await assert.rejects(geocodeCity('Lisbon', stubFetch(() => json({}, 500)).fetchImpl), /City lookup for "Lisbon" failed: HTTP 500/);
+  await assert.rejects(geocodeCity('Lisbon', stubFetch(() => Promise.reject(new TypeError('fetch failed'))).fetchImpl), /failed: fetch failed/);
 });
 
 test('getWeather maps the daily forecast and rounds to 1 decimal', async () => {
   const { urls, inits, fetchImpl } = stubFetch(() =>
     json({ daily:{ time: ['2026-12-10'], temperature_2m_max: [24.37], temperature_2m_min: [12.04], precipitation_probability_max: [35], weather_code: [61] } }),
   );
-  assert.deepEqual(await getWeather(monterrey, '2026-12-10', fetchImpl), {
+  assert.deepEqual(await getWeather(lisbon, '2026-12-10', fetchImpl), {
     date: '2026-12-10',
     temp_max_c: 24.4,
     temp_min_c: 12,
@@ -59,10 +59,10 @@ test('getWeather maps the daily forecast and rounds to 1 decimal', async () => {
   const url = urls[0]!;
   assert.equal(url.origin + url.pathname, 'https://api.open-meteo.com/v1/forecast');
   assert.deepEqual(Object.fromEntries(url.searchParams), {
-    latitude: '25.67',
-    longitude: '-100.31',
+    latitude: '38.72',
+    longitude: '-9.14',
     daily: 'temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code',
-    timezone: 'America/Monterrey',
+    timezone: 'Europe/Lisbon',
     start_date: '2026-12-10',
     end_date: '2026-12-10',
   });
@@ -79,7 +79,7 @@ test('getWeather returns null instead of throwing', async (t) => {
     'not JSON': () => new Response('<html>oops</html>'),
   };
   for (const [name, respond] of Object.entries(cases)) {
-    await t.test(name, async () => assert.equal(await getWeather(monterrey, '2026-12-10', stubFetch(respond).fetchImpl), null));
+    await t.test(name, async () => assert.equal(await getWeather(lisbon, '2026-12-10', stubFetch(respond).fetchImpl), null));
   }
 });
 

@@ -8,7 +8,8 @@ import { ChevronLeft } from '@/components/icons';
 import { ItemActions } from '@/components/ItemActions';
 import { formatDay, plural } from '@/lib/format';
 import { capitalize, CATEGORY_LABEL, lastWornText } from '@/lib/piece';
-import { getDb, getToday, requireAuth, toPiece } from '@/lib/server';
+import { todayIn } from '@ootd/core/rules.ts';
+import { getDb, getSettings, getToday, requireAuth, toPiece } from '@/lib/server';
 
 const loadItem = cache(async (raw: string) => (/^\d{1,9}$/.test(raw) ? repo.getItem(await getDb(), Number(raw)) : null));
 
@@ -22,7 +23,7 @@ export default async function ItemPage({ params }: PageProps<'/closet/[id]'>) {
   await requireAuth();
   const item = await loadItem((await params).id);
   if (!item) notFound();
-  const [today, wears] = await Promise.all([getToday(), repo.recentWears(await getDb(), item.id, 12)]);
+  const [today, settings, wears] = await Promise.all([getToday(), getSettings(), repo.recentWears(await getDb(), item.id, 12)]);
   const p = toPiece(item, today);
   const name = capitalize(item.name);
 
@@ -95,7 +96,7 @@ export default async function ItemPage({ params }: PageProps<'/closet/[id]'>) {
               <dt>Status</dt>
               <dd>{item.status === 'active' ? 'In rotation' : 'Retired'}</dd>
               <dt>Added</dt>
-              <dd>{formatDay(item.created_at.slice(0, 10), { day: 'numeric', month: 'long', year: 'numeric' })}</dd>
+              <dd>{formatDay(todayIn(settings.city?.timezone, new Date(item.created_at)), { day: 'numeric', month: 'long', year: 'numeric' })}</dd>
               {item.notes && (
                 <>
                   <dt>Notes</dt>

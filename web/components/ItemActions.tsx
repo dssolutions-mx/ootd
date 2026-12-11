@@ -29,7 +29,7 @@ export function ItemActions({ id, retired, canDelete, canWash }: { id: number; r
         type="button"
         className="text-btn"
         disabled={pending}
-        onClick={() => run(() => retireItem(id), retired ? 'Back in rotation.' : 'Retired. It stays in your history.')}
+        onClick={() => run(() => retireItem(id, !retired), retired ? 'Back in rotation.' : 'Retired. It stays in your history.')}
       >
         {retired ? 'Return to rotation' : 'Retire'}
       </button>

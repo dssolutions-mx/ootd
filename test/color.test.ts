@@ -219,6 +219,44 @@ test('striped garment: two colors, about 50/50', () => {
   assert.ok(Math.abs(r.palette[0]!.share + r.palette[1]!.share - 1) < 0.002);
 });
 
+test('a soft shadow cast on the sheet is not a color', () => {
+  const sheet: Rgb = [240, 237, 230];
+  const img = image(200, 150, (x, y) => {
+    if (inRect(x, y, 40, 30, 160, 120)) return noisy(NAVY, x, y);
+    // An 8px shadow below-right of the garment, fading out.
+    const dx = Math.max(0, x - 160, 44 - x);
+    const dy = Math.max(0, y - 120, 34 - y);
+    const d = Math.max(dx, dy);
+    const inShadow = x >= 44 && x < 168 && y >= 34 && y < 128 && d < 8;
+    return noisy(inShadow ? cast(sheet, [0.8 + d * 0.025, 0.8 + d * 0.025, 0.8 + d * 0.025]) : sheet, x, y);
+  });
+  assert.deepEqual(names(extractPalette(img).palette), ['navy']);
+});
+
+test('white stripes on a white sheet are kept, not cut away with the background', () => {
+  const sheet: Rgb = [238, 237, 233];
+  const r = extractPalette(garmentOn(sheet, (_, y) => (Math.floor(y / 6) % 2 ? [246, 246, 243] : NAVY)));
+  assert.equal(r.palette.length, 2, JSON.stringify(r.palette));
+  assert.ok(names(r.palette).includes('navy'));
+  for (const s of r.palette) assert.ok(Math.abs(s.share - 0.5) < 0.1, `${s.name} ${s.share}`);
+});
+
+test('blurred stripe edges fold back into the two real colors', () => {
+  const blue = hexToRgb('#4867a2');
+  const white: Rgb = [244, 243, 239];
+  const mix = (t: number): Rgb => [0, 1, 2].map((n) => blue[n]! * (1 - t) + white[n]! * t) as Rgb;
+  // 8px stripes with a 2-row soft edge on each side (33% / 67% mixes), like a real photo.
+  const row = (y: number): Rgb => [blue, blue, blue, blue, mix(0.33), mix(0.67), white, white, white, white, mix(0.67), mix(0.33)][y % 12]!;
+  const r = extractPalette(garmentOn([200, 200, 200], (_, y) => row(y)));
+  assert.equal(r.palette.length, 2, JSON.stringify(r.palette.map((s) => `${s.name} ${s.share}`)));
+});
+
+test('a real third stripe color stays (light blue between navy and white)', () => {
+  const lightBlue = hexToRgb('#9bb7d4');
+  const r = extractPalette(garmentOn([200, 200, 200], (_, y) => [NAVY, WHITE, lightBlue][Math.floor(y / 8) % 3]!));
+  assert.equal(r.palette.length, 3, JSON.stringify(r.palette.map((s) => s.name)));
+});
+
 test('folds and shading of one fabric collapse into ONE swatch', () => {
   const base = hexToRgb('#a3472a'); // rust
   const shade = (k: number): Rgb => base.map((c) => Math.min(255, c * k)) as Rgb;
