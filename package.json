@@ -56,5 +56,8 @@
   },
   "workspaces": [
     "web"
-  ]
+  ],
+  "overrides": {
+    "zod": "^4.6.6"
+  }
 }
