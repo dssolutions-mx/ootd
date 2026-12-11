@@ -6,3 +6,5 @@ dist/
 *.log
 .ootd-test*/
 .claude/
+.vercel
+.env*
