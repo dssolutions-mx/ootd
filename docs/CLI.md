@@ -49,20 +49,47 @@ Case-insensitive match on name, subcategory, colors and notes. This is how an ag
 ### `ootd photo <id>`
 → `{ "id": n, "url": string }`
 
-### `ootd today [--occasion <o>] [--date YYYY-MM-DD]`
-Collects everything needed to dress the owner: the filtered, rotation-ranked candidates per
-slot, plus `suggestions`, up to three complete, diverse outfits scored on measured color
-harmony, rotation, formality and pattern, each with short `why` reasons. An agent can propose
-`suggestions[0]` as is, or build its own from `slots`.
-→ `TodayPlan` (see `src/types.ts`)
+### `ootd today [--date YYYY-MM-DD] [--occasion <o>]`
+Plans the whole day. A day is a list of **moments**, such as gym, office and dinner: today's
+moments set with `ootd day` if any, otherwise the weekly routine. For each moment you get:
+
+- the candidates that fit it, per slot (`slots`), ranked by how overdue they are;
+- `suggestions`: up to three complete, diverse outfits. They're scored on measured color
+  harmony, rotation, formality and pattern, plus the owner's learned taste. Each comes with
+  short `why` reasons and the `features` it was scored on;
+- `worn`: the outfit already logged for that moment today, if any.
+
+How moments behave:
+
+- An `active` moment (gym, run, training) is sportswear only and a full change of clothes.
+- An `evening` moment (dinner, date, party) is judged on the evening temperature.
+- A standard moment that follows another standard one has `carry_from` set. Its suggestions
+  keep most of the earlier outfit and change at most two pieces, and those kept pieces are
+  listed in `carried`.
+
+`--occasion` plans a one-moment day, without saving it.
+
+→ `DayPlan` (see `src/types.ts`): `{ date, weekday, weather, occasions, custom, moments: MomentPlan[] }`
+
+### `ootd day [--add <o>] [--remove <o>] [--set a,b,c] [--reset] [--date YYYY-MM-DD]`
+Shows or changes today's moments: "dinner tonight" is `--add dinner`. A day holds at most 4
+moments and can't hold the same occasion twice. `--reset` goes back to the routine.
+→ `{ "date", "occasions": string[], "custom": boolean }`
 
 ### `ootd wore <id...> [--occasion <o>] [--date YYYY-MM-DD] [--liked]`
-Logs what was actually worn. Each item's `wears_since_wash` goes up by one.
-- Unknown or retired ids are an error, and nothing is logged.
-- Dirty items, or a full outfit repeated within the repeat window, are logged anyway (it
-  really happened) and come back as `warnings`.
-- The occasion defaults to the day's routine.
-- The weather is saved with the outfit when a city is set.
+Logs what was actually worn for one moment of the day.
+
+- **Which moment:** the one named by `--occasion`, otherwise the first moment of the day that
+  isn't logged yet.
+- **Laundry:** each piece's `wears_since_wash` goes up by one, at most once a day, so the same
+  trousers at the office and then at dinner count as one wear.
+- **Unknown or retired ids** are an error, and nothing is logged.
+- **Dirty items, or a full outfit repeated on an earlier day** within the repeat window, are
+  logged anyway (it really happened) and come back as `warnings`.
+- **Weather:** it's saved with the outfit when a city is set.
+- **Learning:** when the date is today, ootd learns from the choice. The outfit beat the
+  suggestions ranked above it, which you were shown and passed over. If you put the outfit
+  together yourself, it beat all of them, at half weight.
 
 → `{ "outfit": Outfit, "warnings": string[] }`
 
@@ -71,15 +98,27 @@ Deletes an outfit (the latest by default) and reverses its wash counts.
 → `{ "removed": Outfit }`
 
 ### `ootd reject <id> [<other-id>]`
-- With one id: "not this item today". It's left out of today's `today` only.
+- With one id: "not this item today". It's left out of today's `today` only, and nudges the
+  item's learned score down a little.
 - With two ids: "these two don't go together". The pair is avoided from now on.
 
 → `Rejection`
 
 ### `ootd like [<outfit-id>]`
 Marks an outfit as liked (the latest by default). Liked outfits show up in
-`today.liked_outfits`.
+`liked_outfits`, and liking one teaches the taste model.
 → `Outfit`
+
+### `ootd feel cold|warm`
+"I was cold" or "I was too warm": shifts the personal comfort offset by 1°C, up to ±6°C,
+which is applied to the forecast before choosing warmth.
+→ `{ "comfort_offset_c": n, "meaning": string }`
+
+### `ootd taste`
+What ootd has learned: how many choices it learned from, the comfort offset, and up to three
+plain statements. It only states something once the evidence is strong, e.g. "You lean
+toward tonal outfits".
+→ `{ "signals": n, "comfort_offset_c": n, "statements": string[] }`
 
 ### `ootd laundry-done [<id...>]`
 Sets `wears_since_wash` back to 0 for the given items, or for every item if no ids are given.

@@ -69,6 +69,7 @@ outfits on:
 | **Rotation** | Never-worn and long-unworn pieces come first; nothing from yesterday; no repeat of a recent outfit |
 | **Formality** | Pieces agree with each other and with the occasion |
 | **Pattern** | At most one bold pattern |
+| **Your taste** | A learned bonus from your past choices, capped so it reorders close calls but never breaks the rules above |
 
 You get the top three, each with a one-line *why*. The web app shows them directly. An agent
 starts from them, and can deviate when you tell it something ("client dinner tonight", "not
@@ -131,7 +132,14 @@ clothes: lay out a piece on a plain, light surface, fill the frame, daylight if 
   range and adds outerwear when it's cold or rainy; a 30°C December day counts as summer.
 - **Laundry counting.** A shirt drops out after one wear, jeans after five, shoes never, until
   "laundry done". All limits are editable.
-- **Learns.** ❤️ saves a combination; "these don't go together" avoids the pair from then on.
+- **Whole days, not just mornings.** Training at 7, the office, dinner at 9: each moment gets its
+  own outfit. The gym is sportswear only. Dinner starts from what you wore to the office and changes
+  at most two pieces. Laundry counts a piece once per day.
+- **Learns your taste.** Every choice teaches a small Bayesian preference model, which runs on your
+  own data with no model files and no API: what you wear over the suggestions you passed, ❤️, "not
+  this piece". It explores neglected pieces with Thompson sampling instead of repeating your
+  favorites, learns whether you run cold, and tells you what it learned ("You lean toward tonal
+  outfits").
 - **Insights.** How much of your closet you actually wear, a 12-week wear calendar, the pieces
   waiting for a turn, the most worn, and your closet's color wheel.
 - **Private by default.** Passcode-protected web app, private photo storage, export everything as
@@ -145,9 +153,11 @@ clothes: lay out a piece on a plain, light surface, fill the frame, daylight if 
 | `ootd init` | Create the database, set your city |
 | `ootd add` · `ootd edit` | Add a piece (its colors are measured from `--photo`) or fix one |
 | `ootd list` · `ootd find` · `ootd show` · `ootd photo` | Browse, search by words, see one piece, get its photo |
-| `ootd today` | Today's candidates and the three best outfits |
+| `ootd today` | The day's moments, each with its candidates and three best outfits |
+| `ootd day` | Change today's moments: `--add dinner`, `--remove gym`, `--reset` |
 | `ootd wore` · `ootd undo` | Log what you wore, or take it back |
 | `ootd reject` · `ootd like` | "Not this today", "these don't go together", "love this" |
+| `ootd feel` · `ootd taste` | "I was cold" / "too warm", and what ootd has learned about you |
 | `ootd laundry-done` | Reset wash counts, for everything or a partial load |
 | `ootd retire` · `ootd delete` | Gave it away (kept in history), or remove a never-worn mistake |
 | `ootd history` · `ootd report` | What you wore lately, and the closet report |
@@ -198,7 +208,9 @@ If a browser can't read an uploaded HEIC file, it says so; export it as JPEG.
 
 - Calendar-aware occasions (a client meeting means a sharper outfit without you saying so).
 - An MCP server, so agents call `ootd` as tools instead of shell commands.
-- On-device garment segmentation for busy backgrounds.
+- On-device garment segmentation and auto-labeling (image embeddings in the browser) for busy
+  backgrounds.
+- A learned "goes well together" score between pieces, from what you wear and like.
 - Packing lists for trips, from the forecast at your destination.
 
 ## Contributing

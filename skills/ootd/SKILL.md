@@ -140,8 +140,8 @@ ootd edit 13 --photo /path/to/better-photo.jpg
 Do this when the owner asks ("outfit?", "what should I wear?") or on the scheduled morning run.
 
 1. Run `ootd today`. If the owner mentioned an occasion ("client dinner", "site visit"), use the closest name from `settings.occasions` and pass `--occasion <o>`. An unknown occasion falls back to the casual range, so add it to settings first if none is close.
-2. Read the plan: `weather`, `occasion`, `formality`, `warmth`, `need_outerwear`, `slots`, `recent_outfits`, `liked_outfits`, `avoid_pairs`, `excluded`, and above all `suggestions`.
-3. Pick one outfit. **Start from `suggestions[0]`**: `ootd` already scored complete outfits on measured color harmony, rotation, formality and pattern, and each comes with `why` lines you can reuse. Propose it as is unless something the owner told you (or the weather in their words) argues against it; then take the next suggestion, or build your own from `slots` with the rules below.
+2. Read the day: `weather`, `occasions` (the day's moments in order, e.g. gym → office → dinner) and `moments`. Each moment is a full plan of its own: `occasion`, `formality`, `warmth`, `need_outerwear`, `slots`, `suggestions`, `worn` (already logged today?), `active` (sportswear), `evening` and `carry_from`. If the owner mentions an extra moment ("dinner tonight", "I'm going to the gym first"), run `ootd day --add <occasion>` and then `ootd today` again; remove one with `ootd day --remove <occasion>`.
+3. For each moment not yet `worn`, pick one outfit. **Start from its `suggestions[0]`**. ootd already applied the owner's learned taste to that ranking, so prefer it. For a moment with `carry_from` (dinner after the office), the suggestions keep most of the earlier outfit; say what to keep and what to change ("keep the shirt and chinos, swap in the loafers"). Skip moments that are already `worn`. `ootd` already scored complete outfits on measured color harmony, rotation, formality and pattern, and each comes with `why` lines you can reuse. Propose it as is unless something the owner told you (or the weather in their words) argues against it; then take the next suggestion, or build your own from `slots` with the rules below.
 4. Send the message.
 5. Keep the ids behind your message (don't show them); you'll need them for the reply.
 
@@ -158,7 +158,8 @@ Do this when the owner asks ("outfit?", "what should I wear?") or on the schedul
 - Never combine two ids that appear together in `avoid_pairs`.
 - Never propose the same set of ids as any entry in `recent_outfits` (compare sets; order doesn't matter).
 - Now and then (about once a week), if every piece of a `liked_outfits` entry is in today's slots and it isn't in `recent_outfits`, propose it and say it's a favorite.
-- After 🔄, go to the next entry in `suggestions` (they're already diverse); once they run out, build from `slots`. Don't repeat an outfit you already proposed today.
+- After 🔄, go to the next entry in `suggestions` (they're already diverse); once they run out, build from `slots`. Don't repeat an outfit you already proposed today. Passing over a suggestion matters: when the owner then wears a later one, ootd learns from it.
+- Log each moment separately when the owner confirms it: `ootd wore <ids> --occasion <moment>`. Gym first, office later, and so on.
 
 ### Styling rules
 
@@ -189,6 +190,28 @@ Reply ✅ wore it · 🔄 another · or tell me what changed
 - **Why:** one line, under 15 words: the color logic and/or the overdue piece.
 - **Last line**, word for word: `Reply ✅ wore it · 🔄 another · or tell me what changed`
 
+**A day with several moments.** Use one block per moment that isn't logged yet, in order:
+
+```
+☀️ 15°C, clear · Thursday
+🏋️ Gym:
+ • Grey training tee + charcoal joggers
+ • Grey running shoes
+💼 Office:
+ • Navy oxford shirt   (never worn)
+ • Grey chinos
+ • Brown belt + brown loafers
+🍷 Dinner (11°C tonight): keep it on, add the navy blazer.
+Why: navy + grey takes you from desk to dinner.
+Reply ✅ gym · ✅ office · 🔄 another · or tell me what changed
+```
+
+- **Line 1** is the weather and the weekday. Each moment then gets an emoji header: 🏋️ for active moments, 💼 office, 🍷 dinner or evening, ✨ party, 👟 casual. Use the occasion name, capitalized.
+- **A moment with `carry_from` goes on one line:** "keep it on" when its first suggestion's `carried` holds every core piece; otherwise "keep the X and Y, swap in Z". Evening moments add the evening temperature, `(temp_min_c + temp_max_c) / 2` rounded.
+- **Why:** one line for the whole day.
+- **Last line:** a ✅ per moment that has its own block, plus `🔄 another · or tell me what changed`.
+- For a single-moment day, use the plain layout above.
+
 If the owner writes in another language, use that language with the same layout.
 
 ### When a slot is empty
@@ -218,6 +241,13 @@ If you can't build a complete outfit (no shoes; no top + bottom and no one_piece
 | "Show me my shoes" | `ootd list --category shoes`. |
 
 If you lost track of which ids you proposed, look up each name you sent with `ootd find`.
+
+## Learning and comfort
+
+ootd learns the owner's taste from what they wear, pass over (🔄), ❤️ and skip. You don't have to do anything special: log the truth with `ootd wore`, `ootd like` and `ootd reject`.
+
+- **"I was cold today" / "too warm":** run `ootd feel cold` or `ootd feel warm` and say you'll adjust ("Noted, I'll dress you a bit warmer").
+- **"What have you learned about me?":** run `ootd taste` and relay its `statements` in your own words. If there are none yet, say it needs a couple more weeks of choices.
 
 ## Weekly closet report
 
