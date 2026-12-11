@@ -1,89 +1,85 @@
 import Link from 'next/link';
 import { CATEGORIES } from '@ootd/types.ts';
-import type { Category, Weather } from '@ootd/types.ts';
+import type { Category } from '@ootd/types.ts';
 import * as repo from '@ootd/core/repo.ts';
-import { weekdayOf } from '@ootd/core/rules.ts';
-import { buildToday } from '@ootd/core/today.ts';
-import { OccasionSheet, OccasionTrigger } from '@/components/OccasionSwitcher';
-import { TodayView } from '@/components/TodayView';
-import { WornToday } from '@/components/WornToday';
-import { article, formatDay, plural, weatherSentence } from '@/lib/format';
-import type { Piece } from '@/lib/piece';
+import { momentsFor, normalizeMoments } from '@ootd/core/rules.ts';
+import { MAX_MOMENTS } from '@ootd/core/validate.ts';
+import { planDay } from '@ootd/core/wear.ts';
+import { DayView } from '@/components/DayView';
+import { daySentence, eveningTemp, momentStates, placeOf, withLogged, type MomentView } from '@/lib/day';
+import { formatDay, weatherSentence } from '@/lib/format';
 import { getDb, getSettings, getToday, needsCity, requireAuth, toPiece } from '@/lib/server';
 
 export default async function TodayPage({ searchParams }: PageProps<'/'>) {
   await requireAuth();
   const [db, settings, today, query] = await Promise.all([getDb(), getSettings(), getToday(), searchParams]);
+  // ?occasion=x: a one-moment view of x (logging it still adds it to the day, via withLogged).
   const requested = typeof query.occasion === 'string' ? query.occasion.toLowerCase() : '';
   const override = Object.hasOwn(settings.occasions, requested) ? requested : undefined;
 
-  const [items, loggedToday] = await Promise.all([
+  const [items, loggedToday, stored] = await Promise.all([
     repo.listItems(db, { status: 'all' }),
     repo.listOutfits(db, { since: today, until: today }),
+    repo.getDayPlan(db, today),
   ]);
-  const pieces = new Map(items.map((i) => [i.id, toPiece(i, today)]));
-  const city = settings.city?.name.split(',')[0] ?? null;
-
   if (!items.some((i) => i.status === 'active')) return <EmptyCloset />;
   if (await needsCity()) return <CityFirst />;
 
-  const worn = loggedToday[0];
-  if (worn) {
-    return (
-      <>
-        <header className="today-head">
-          <p className="dateline">{formatDay(today)}</p>
-          <h1 className="display">You’re dressed.</h1>
-          <p className="lede">
-            Logged for {worn.occasion}
-            {worn.weather && city ? `. ${weatherSentence(worn.weather, city)}` : '.'}
-          </p>
-        </header>
-        <WornToday outfitId={worn.id} liked={worn.liked} pieces={worn.item_ids.map((id) => pieces.get(id)).filter((p): p is Piece => !!p)} />
-      </>
-    );
-  }
+  const storedMoments = normalizeMoments(stored);
+  const planned = storedMoments.length ? storedMoments : momentsFor(today, settings);
+  const day = await planDay(db, settings, { date: today, occasions: override ? [override] : withLogged(planned, loggedToday) });
+  const pieces = new Map(items.map((i) => [i.id, toPiece(i, today)]));
+  const moments: MomentView[] = day.moments.map((m) => ({
+    occasion: m.occasion,
+    active: m.active,
+    evening: m.evening,
+    carryFrom: m.carry_from,
+    suggestions: m.suggestions.map((s) => ({ ids: s.item_ids, why: s.why, carried: s.carried })),
+    slots: Object.fromEntries(CATEGORIES.map((c) => [c, m.slots[c].map((x) => x.id)])) as Record<Category, number[]>,
+    dirty: m.excluded.dirty,
+    worn: m.worn && { id: m.worn.id, liked: m.worn.liked, ids: m.worn.item_ids },
+  }));
+  const used = new Set(moments.flatMap((m) => [...m.suggestions.flatMap((s) => s.ids), ...CATEGORIES.flatMap((c) => m.slots[c]), ...(m.worn?.ids ?? [])]));
 
-  const plan = await buildToday(db, settings, { date: today, occasion: override });
-  const used = new Set([...plan.suggestions.flatMap((s) => s.item_ids), ...CATEGORIES.flatMap((c) => plan.slots[c].map((x) => x.id))]);
-  const slots = Object.fromEntries(CATEGORIES.map((c) => [c, plan.slots[c].map((x) => x.id)])) as Record<Category, number[]>;
+  const city = settings.city?.name.split(',')[0] ?? null;
+  const weather = day.weather && city ? weatherSentence(day.weather, city) : null;
+  const dressed = momentStates(moments).every((s) => s === 'logged');
+  const weekday = formatDay(today, { weekday: 'long' });
+  const flag = (o: string) => (settings.occasions[o]?.active ? 'Sportswear' : settings.occasions[o]?.evening ? 'Evening' : undefined);
 
   return (
     <>
-      <header className="today-head">
+      <header className="today-head day-head">
         <p className="dateline">{formatDay(today)}</p>
         <h1 className="display">
-          <WeatherLine weather={plan.weather} city={city} />{' '}
-          {article(plan.occasion)} <OccasionTrigger current={plan.occasion} /> day.
+          {dressed ? (moments.length > 1 ? 'You’re dressed for the whole day.' : 'You’re dressed.') : [weather, daySentence(day.occasions)].filter(Boolean).join(' ')}
         </h1>
-        <OccasionSheet
-          current={plan.occasion}
-          options={Object.keys(settings.occasions)}
-          usual={settings.routine[weekdayOf(today)]?.toLowerCase()}
-          weekday={formatDay(today, { weekday: 'long' })}
-        />
+        {dressed && weather && <p className="lede">{weather}</p>}
+        {override && (
+          <p className="lede">
+            Just {placeOf(override)} for now. <Link href="/">See your whole day</Link>
+          </p>
+        )}
         {!city && (
           <p className="lede">
             <Link href="/settings">Set your city</Link> and ootd will dress you for the weather too.
           </p>
         )}
       </header>
-      {plan.suggestions.length === 0 && <Shortfall slots={slots} dirty={plan.excluded.dirty} occasion={plan.occasion} />}
-      <TodayView
-        key={plan.suggestions.map((s) => s.item_ids.join('-')).join('|') || 'none'}
-        suggestions={plan.suggestions.map((s) => ({ ids: s.item_ids, why: s.why }))}
-        pieces={Object.fromEntries([...used].map((id) => [id, pieces.get(id)!]))}
-        slots={slots}
-        occasion={plan.occasion}
+      <DayView
+        moments={moments}
+        occasions={planned}
+        pieces={Object.fromEntries([...used].flatMap((id) => (pieces.has(id) ? [[id, pieces.get(id)!]] : [])))}
         overdueAfter={settings.repeat_window_days}
+        editable={!override}
+        custom={storedMoments.length > 0 && day.custom}
+        weekday={weekday}
+        options={Object.keys(settings.occasions).map((occasion) => ({ occasion, hint: flag(occasion) }))}
+        maxMoments={MAX_MOMENTS}
+        evening={day.weather ? eveningTemp(day.weather) : null}
       />
     </>
   );
-}
-
-function WeatherLine({ weather, city }: { weather: Weather | null; city: string | null }) {
-  if (weather && city) return <>{weatherSentence(weather, city)}</>;
-  return null;
 }
 
 /** On a deployment the server's clock is UTC: the owner's city decides when their day starts. */
@@ -114,37 +110,6 @@ function EmptyCloset() {
       <p className="muted small">
         Just trying it out? Run <code>ootd init --sample</code> to fill the closet with example pieces.
       </p>
-    </div>
-  );
-}
-
-/** Says which part of an outfit is missing and the likely fix. */
-function Shortfall({ slots, dirty, occasion }: { slots: Record<Category, number[]>; dirty: number; occasion: string }) {
-  const gaps: string[] = [];
-  if (!slots.one_piece.length && !slots.top.length) gaps.push('tops');
-  if (!slots.one_piece.length && !slots.bottom.length) gaps.push('bottoms');
-  if (!slots.shoes.length) gaps.push('shoes');
-  const missing = gaps.length ? gaps.join(' or ') : 'complete outfit';
-  return (
-    <div className="message">
-      <h2 className="title">{gaps.length ? `No ${missing} fit today.` : 'No complete outfit fits today.'}</h2>
-      {dirty > 0 ? (
-        <p className="lede">
-          {plural(dirty, 'piece is', 'pieces are')} waiting for the wash. Mark them clean and they’re back in rotation.
-        </p>
-      ) : (
-        <p className="lede">Nothing clean matches {article(occasion).toLowerCase()} {occasion} day in this weather. Try another occasion, or add more pieces.</p>
-      )}
-      <div className="actions">
-        {dirty > 0 && (
-          <Link href="/laundry" className="btn btn-ink">
-            Go to laundry
-          </Link>
-        )}
-        <Link href="/scan" className="btn">
-          Add pieces
-        </Link>
-      </div>
     </div>
   );
 }

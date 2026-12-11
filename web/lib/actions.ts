@@ -3,10 +3,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { getWeather } from '@ootd/adapters/weather.ts';
 import * as repo from '@ootd/core/repo.ts';
-import { addDays, occasionFor, validateWear } from '@ootd/core/rules.ts';
+import { momentsFor, normalizeMoments } from '@ootd/core/rules.ts';
+import { MAX_MOMENTS, parseMoments } from '@ootd/core/validate.ts';
+import { feel, likeWorn, logWear, skipPiece } from '@ootd/core/wear.ts';
+import type { Db, Settings } from '@ootd/types.ts';
 import { authMode, createSessionToken, passcodeMatches, safeNext, SESSION_COOKIE } from './auth';
+import { capitalize } from './piece';
 import { getDb, getPhotos, getSettings, getToday, needsCity, requireAuth } from './server';
 
 // Every action is a public POST endpoint: each one checks the session and validates its input itself.
@@ -71,31 +74,43 @@ export async function logout(): Promise<void> {
   redirect(authMode() === 'locked' ? '/login' : '/');
 }
 
-// ---- outfits ----
+// ---- the day: outfits, moments, feedback ----
 
-/** Same rules as `ootd wore`: unknown or retired ids are refused; dirty pieces and repeats are logged with warnings. */
+/** Anything keyed by today's date: on a deployment, today only makes sense once the city sets the time zone. */
+async function todayForWrite(): Promise<string> {
+  if (await needsCity()) throw new Error(CITY_FIRST);
+  return getToday();
+}
+
+const moment = (value: unknown): string => {
+  const [o] = parseMoments('occasion', typeof value === 'string' ? value : '');
+  if (o!.length > 40) throw new Error('That occasion name is too long.');
+  return o!;
+};
+
+/** Stores today's moments; a list equal to the routine clears the override, so the day follows the week again. */
+async function storeMoments(db: Db, settings: Settings, date: string, list: string[]): Promise<void> {
+  await repo.setDayPlan(db, date, list.join() === momentsFor(date, settings).join() ? null : list);
+}
+
+/** Today's stored moments, else the routine's (as buildDay reads them). */
+async function currentMoments(db: Db, settings: Settings, date: string): Promise<string[]> {
+  const stored = normalizeMoments(await repo.getDayPlan(db, date));
+  return stored.length ? stored : momentsFor(date, settings);
+}
+
+/**
+ * Logs one moment's outfit and learns from the choice. Same rules as `ootd wore`: unknown or retired ids are
+ * refused; dirty pieces and repeats are logged with warnings. One outfit per moment: a stale tab or a second
+ * phone must not double-count wears.
+ */
 export async function wearOutfit(itemIds: unknown, occasion: unknown): Promise<ActionResult> {
   return attempt(async () => {
     const list = ids(itemIds);
-    if (await needsCity()) return { ok: false, error: CITY_FIRST };
-    const [db, settings, date] = await Promise.all([getDb(), getSettings(), getToday()]);
-    const [items, outfits] = await Promise.all([
-      repo.listItems(db, { status: 'all' }),
-      repo.listOutfits(db, { since: addDays(date, -settings.repeat_window_days - 1), until: date }),
-    ]);
-    // One outfit a day from the app: a stale tab or a second phone must not double-count wears.
-    if (outfits.some((o) => o.worn_on === date)) {
-      return { ok: false, error: 'Today’s outfit is already logged. Use “Change outfit” to pick a different one.' };
-    }
-    const { errors, warnings } = validateWear(list, items, outfits, date, settings);
-    if (errors.length) return { ok: false, error: errors.join(' ') };
-    const outfit = await repo.insertOutfit(db, {
-      worn_on: date,
-      occasion: occasionFor(date, settings, typeof occasion === 'string' ? occasion.slice(0, 40) : undefined),
-      weather: settings.city ? await getWeather(settings.city, date) : null,
-      liked: false,
-      item_ids: list,
-    });
+    const o = moment(occasion);
+    const date = await todayForWrite();
+    const [db, settings] = await Promise.all([getDb(), getSettings()]);
+    const { outfit, warnings } = await logWear(db, settings, { date, today: date, occasion: o, item_ids: list, oncePerMoment: true });
     refreshAll();
     return { ok: true, warnings, outfitId: outfit.id };
   });
@@ -110,33 +125,101 @@ export async function undoOutfit(outfitId: unknown): Promise<ActionResult> {
   });
 }
 
-/** "Change outfit": clears everything logged for today (wash counts included), whichever tab or device logged it. */
-export async function clearToday(): Promise<ActionResult> {
+/** "Change": clears what was logged for one moment today (wash counts included), whichever tab or device logged it. */
+export async function clearMoment(occasion: unknown): Promise<ActionResult> {
   return attempt(async () => {
-    const [db, date] = await Promise.all([getDb(), getToday()]);
+    const o = moment(occasion);
+    const [db, date] = await Promise.all([getDb(), todayForWrite()]);
     const logged = await repo.listOutfits(db, { since: date, until: date });
-    for (const outfit of logged) await repo.deleteOutfit(db, outfit.id);
+    for (const outfit of logged.filter((x) => x.occasion === o)) await repo.deleteOutfit(db, outfit.id);
     refreshAll();
     return { ok: true };
   });
 }
 
+/** Sets the state asked for (not a toggle). Turning a like on also teaches the model. */
 export async function likeOutfit(outfitId: unknown, liked: unknown): Promise<ActionResult> {
   return attempt(async () => {
-    await repo.setOutfitLiked(await getDb(), id(outfitId), liked === true);
+    const [db, settings] = await Promise.all([getDb(), getSettings()]);
+    const before = await repo.getOutfit(db, id(outfitId));
+    if (!before) return { ok: false, error: 'That outfit no longer exists.' };
+    const after = await repo.setOutfitLiked(db, before.id, liked === true);
+    if (after.liked && !before.liked) await likeWorn(db, after, settings);
     refreshAll();
     return { ok: true };
   });
 }
 
-/** "Not this piece today": leaves the item out of today's suggestions only. */
+/** "Not this piece today": leaves the item out of today's suggestions and nudges it down a little. */
 export async function skipToday(itemId: unknown): Promise<ActionResult> {
   return attempt(async () => {
     const db = await getDb();
     const item = await repo.getItem(db, id(itemId));
     if (!item) return { ok: false, error: 'That piece no longer exists.' };
-    if (await needsCity()) return { ok: false, error: CITY_FIRST };
-    await repo.insertRejection(db, { item_a: item.id, item_b: null, rejected_on: await getToday() });
+    const date = await todayForWrite();
+    await repo.insertRejection(db, { item_a: item.id, item_b: null, rejected_on: date });
+    await skipPiece(db, date, item.id);
+    refreshAll();
+    return { ok: true };
+  });
+}
+
+/** "Too cold" / "too warm": shifts how warmly every moment is dressed from now on. */
+export async function feelOutfit(how: unknown): Promise<ActionResult> {
+  return attempt(async () => {
+    if (how !== 'too_cold' && how !== 'too_warm') return { ok: false, error: 'Expected too cold or too warm.' };
+    await feel(await getDb(), await todayForWrite(), how);
+    refreshAll();
+    return { ok: true };
+  });
+}
+
+/** Today's moments, in order (also the undo of add, remove and reset). */
+export async function setMoments(occasions: unknown): Promise<ActionResult> {
+  return attempt(async () => {
+    const list = parseMoments('moments', occasions).map(moment);
+    const [db, settings, date] = await Promise.all([getDb(), getSettings(), todayForWrite()]);
+    await storeMoments(db, settings, date, list);
+    refreshAll();
+    return { ok: true };
+  });
+}
+
+/** "Dinner tonight": adds a moment at the end of today. */
+export async function addMoment(occasion: unknown): Promise<ActionResult> {
+  return attempt(async () => {
+    const o = moment(occasion);
+    const [db, settings, date] = await Promise.all([getDb(), getSettings(), todayForWrite()]);
+    const current = await currentMoments(db, settings, date);
+    if (current.includes(o)) return { ok: false, error: `${capitalize(o)} is already part of today.` };
+    if (current.length >= MAX_MOMENTS) return { ok: false, error: `A day holds up to ${MAX_MOMENTS} moments. Remove one first.` };
+    await storeMoments(db, settings, date, parseMoments('moments', [...current, o]));
+    refreshAll();
+    return { ok: true };
+  });
+}
+
+/** Takes a moment off today. A moment with a logged outfit stays: change the outfit first. */
+export async function removeMoment(occasion: unknown): Promise<ActionResult> {
+  return attempt(async () => {
+    const o = moment(occasion);
+    const [db, settings, date] = await Promise.all([getDb(), getSettings(), todayForWrite()]);
+    const current = await currentMoments(db, settings, date);
+    if (!current.includes(o)) return { ok: false, error: `${capitalize(o)} isn’t part of today.` };
+    if (current.length === 1) return { ok: false, error: 'A day needs at least one moment. Add another first.' };
+    const logged = await repo.listOutfits(db, { since: date, until: date });
+    if (logged.some((x) => x.occasion === o)) return { ok: false, error: `You logged an outfit for ${o}. Change it before removing the moment.` };
+    await storeMoments(db, settings, date, current.filter((x) => x !== o));
+    refreshAll();
+    return { ok: true };
+  });
+}
+
+/** Back to the usual day for this weekday. */
+export async function resetMoments(): Promise<ActionResult> {
+  return attempt(async () => {
+    const [db, date] = await Promise.all([getDb(), todayForWrite()]);
+    await repo.setDayPlan(db, date, null);
     refreshAll();
     return { ok: true };
   });

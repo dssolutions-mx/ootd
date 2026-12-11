@@ -87,3 +87,21 @@ export const HeartIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M12 20s-7.5-4.4-7.5-10A4.2 4.2 0 0 1 12 7.6 4.2 4.2 0 0 1 19.5 10c0 5.6-7.5 10-7.5 10Z" />
   </svg>
 );
+
+export const ChevronUp = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base({ strokeWidth: 2.5, ...p })}>
+    <path d="m5 15 7-7 7 7" />
+  </svg>
+);
+
+export const CheckIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base({ width: 16, height: 16, strokeWidth: 2.5, ...p })}>
+    <path d="m5 12.5 4.5 4.5L19 7.5" />
+  </svg>
+);
+
+export const CloseIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base({ width: 16, height: 16, strokeWidth: 2, ...p })}>
+    <path d="M6 6l12 12M18 6 6 18" />
+  </svg>
+);

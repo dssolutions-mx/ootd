@@ -297,3 +297,17 @@
   align-items: center;
   gap: 0.45rem;
 }
+
+/* ---------- your taste ---------- */
+
+.taste {
+  display: grid;
+  gap: 0.6rem;
+}
+.taste li,
+.comfort {
+  font-family: var(--font-display);
+  font-size: var(--step-1);
+  line-height: 1.35;
+  text-wrap: pretty;
+}

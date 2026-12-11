@@ -590,28 +590,6 @@ button {
   margin-top: 1rem;
 }
 
-.occasion-trigger {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.2em;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  letter-spacing: inherit;
-  text-decoration: underline;
-  text-decoration-style: dotted;
-  text-decoration-thickness: 2px;
-  text-decoration-color: var(--graphite);
-  text-underline-offset: 0.14em;
-}
-.occasion-trigger svg {
-  width: 0.42em;
-  height: 0.42em;
-  align-self: center;
-  color: var(--graphite);
-}
-
 .sheet {
   margin: auto auto 0;
   width: min(100%, 30rem);
@@ -631,20 +609,21 @@ button {
   color: var(--graphite);
   font-size: var(--step--1);
 }
-.sheet-list a {
+.sheet-list button {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  width: 100%;
   min-height: 48px;
+  padding: 0;
+  border: 0;
   border-bottom: 1px solid var(--hairline);
+  background: none;
   font-size: var(--step-1);
-  text-decoration: none;
+  text-align: left;
 }
-.sheet-list li:last-child a {
+.sheet-list li:last-child button {
   border-bottom: 0;
-}
-.sheet-list a[aria-current='true'] {
-  font-weight: 600;
 }
 .sheet-list .hint {
   color: var(--graphite);
@@ -688,7 +667,7 @@ button {
   gap: 0.2rem;
   padding-top: 0.15rem;
 }
-.wall-label h2 {
+.wall-label h3 {
   font-size: var(--step-0);
   font-weight: 600;
   line-height: 1.3;
@@ -811,9 +790,270 @@ button {
   line-height: 1.3;
 }
 
-/* worn today */
+/* ---------- the day: strip and moments ---------- */
+
+.day-head {
+  margin-bottom: 1.25rem;
+}
+
+.day-strip {
+  display: grid;
+  justify-items: start;
+  gap: 0.25rem;
+  margin-bottom: clamp(2.25rem, 1.75rem + 2vw, 3.25rem);
+}
+.moment-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.moment-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  color: var(--ink);
+}
+.moment-chip a,
+.moment-chip > button:not(.chip-x) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0 1.05rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.moment-chip a:has(+ .chip-x) {
+  padding-right: 0.2rem;
+}
+.moment-chip :focus-visible {
+  border-radius: 999px;
+}
+.chip-x {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 44px;
+  padding: 0 4px 0 0;
+  border: 0;
+  border-radius: 0 999px 999px 0;
+  background: none;
+  color: inherit;
+}
+.chip-x:hover svg {
+  scale: 1.15;
+}
+.moment-chip[data-state='next'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.moment-chip[data-state='logged'] {
+  background: var(--wall-sunk);
+  color: var(--graphite);
+}
+.moment-chip[data-state='logged'] svg {
+  color: var(--ink);
+}
+.moment-chip[data-state='add'] {
+  border-style: dashed;
+  border-color: var(--graphite);
+  color: var(--graphite);
+}
+.moment-chip[data-state='add']:hover,
+.moment-chip[data-state='later']:hover {
+  border-color: var(--graphite);
+  color: var(--ink);
+}
+
+.moment {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--hairline);
+  scroll-margin-top: 1rem;
+}
+.moment + .moment {
+  margin-top: 2.5rem;
+}
+.moment-head {
+  display: flex;
+  max-width: 38rem; /* tags stay near their title on a wide screen */
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  margin-bottom: 1.25rem;
+}
+.moment-title {
+  margin-right: auto;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: var(--step-2);
+  line-height: 1.15;
+  letter-spacing: -0.005em;
+}
+.moment[data-state='logged'] .moment-head {
+  margin-bottom: 0.9rem;
+}
+.tag,
+.moment-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 1.75rem;
+  color: var(--graphite);
+  font-size: var(--step--1);
+  font-weight: 500;
+}
+.tag {
+  padding: 0 0.65rem;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+}
+.moment-done svg {
+  color: var(--ink);
+}
+
+/* Small tiles in a row: a later moment's preview, or what was worn. */
+.mini-look {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.mini-look > * {
+  flex: none;
+  width: 3.5rem;
+}
+.mini-look .swatch-tile {
+  --tooth: 3px;
+}
+.mini-look .swatch-tile svg {
+  width: 62%;
+}
+.mini-names {
+  font-weight: 600;
+  line-height: 1.35;
+  text-wrap: pretty;
+}
+
+.preview {
+  display: grid;
+  justify-items: start;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.preview-why {
+  max-width: 38rem;
+  color: var(--graphite);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.preview-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 44px;
+  font-size: var(--step--1);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--hairline);
+  text-underline-offset: 0.25em;
+}
+.preview-more svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.preview:hover .preview-more {
+  text-decoration-color: currentColor;
+}
+
+/* Carry-over (office → dinner): kept pieces say so quietly; what changes is marked in ink. */
+.carry-mark,
+.swap-mark {
+  font-size: var(--step--1);
+  font-weight: 500;
+}
+.carry-mark {
+  color: var(--graphite);
+}
+.swap-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--ink);
+  font-weight: 600;
+}
+.swap-mark::before {
+  content: '';
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* A logged moment, collapsed. */
+.worn {
+  display: grid;
+  gap: 0.75rem;
+}
+.worn .mini-look > * {
+  width: 3rem;
+}
+.worn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+}
+.btn-s {
+  min-height: 44px;
+  padding: 0 1.1rem;
+  font-size: var(--step--1);
+}
 .like-btn[aria-pressed='true'] svg {
   fill: currentColor;
+}
+.feel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
+}
+.feel-label {
+  color: var(--graphite);
+  font-size: var(--step--1);
+}
+.feel-options {
+  display: inline-flex;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+}
+.feel-options button {
+  min-height: 44px;
+  padding: 0 0.95rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  font-size: var(--step--1);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.feel-options button:hover {
+  background: var(--wall-sunk);
+}
+.feel-options button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.feel-options button:disabled {
+  cursor: default;
 }
 
 /* ---------- closet ---------- */

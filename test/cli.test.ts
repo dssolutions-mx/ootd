@@ -183,8 +183,8 @@ describe('ootd CLI (local mode)', () => {
 
   test('learning: feel and taste', () => {
     assert.equal(ok('feel', 'cold').comfort_offset_c, 1);
-    assert.equal(ok('feel', 'cold').comfort_offset_c, 2);
-    assert.equal(ok('feel', 'warm').comfort_offset_c, 1);
+    assert.equal(ok('feel', 'cold').comfort_offset_c, 1, 'cold twice in one day is one cold day');
+    assert.equal(ok('feel', 'warm').comfort_offset_c, 0);
     fails(/usage: ootd feel/, 'feel', 'hot');
     const taste = ok('taste');
     assert.equal(typeof taste.signals, 'number');

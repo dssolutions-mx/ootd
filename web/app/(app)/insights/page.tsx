@@ -3,13 +3,17 @@ import Link from 'next/link';
 import type { Category } from '@ootd/types.ts';
 import { WEEKDAYS } from '@ootd/types.ts';
 import * as repo from '@ootd/core/repo.ts';
+import { explainPreferences } from '@ootd/core/learn.ts';
+import { loadPreferences } from '@ootd/core/learn-store.ts';
 import { addDays, buildReport, weekdayOf } from '@ootd/core/rules.ts';
+import type { Preferences } from '@ootd/types.ts';
 import { Garment } from '@/components/Garment';
 import { ColorWheel } from '@/components/insights/ColorWheel';
 import s from '@/components/insights/insights.module.css';
 import { WearCalendar, type Day } from '@/components/insights/WearCalendar';
 import { layoutWheel } from '@/components/insights/wheel';
 import { closetColors, isLight } from '@/lib/colors';
+import { comfortSentence } from '@/lib/day';
 import { formatDay, plural } from '@/lib/format';
 import { BODY_ORDER, capitalize, CATEGORY_LABEL, lastWornText, type Piece } from '@/lib/piece';
 import { getDb, getSettings, getToday, requireAuth, toPiece } from '@/lib/server';
@@ -17,13 +21,15 @@ import { getDb, getSettings, getToday, requireAuth, toPiece } from '@/lib/server
 export const metadata: Metadata = { title: 'Insights' };
 
 const WEEKS = 12;
+const TASTE_MIN_SIGNALS = 10; // explainPreferences says nothing before this many signals
 
 export default async function InsightsPage() {
   await requireAuth();
   const [db, settings, today] = await Promise.all([getDb(), getSettings(), getToday()]);
-  const [items, outfits] = await Promise.all([
+  const [items, outfits, prefs] = await Promise.all([
     repo.listItems(db, { status: 'all' }),
     repo.listOutfits(db, { until: today }), // full history: "never worn" must mean never
+    loadPreferences(db),
   ]);
   const pieces = new Map(items.map((i) => [i.id, toPiece(i, today)]));
   const active = [...pieces.values()].filter((p) => p.status === 'active');
@@ -62,6 +68,7 @@ export default async function InsightsPage() {
       </header>
 
       <div className={s.sections}>
+        <Taste prefs={prefs} />
         {logged && <CalendarSection today={today} outfits={outfits} pieces={pieces} />}
         {logged && <MostWorn rows={report.most_worn.map((r) => ({ piece: pieces.get(r.id)!, wears: r.wears }))} />}
         {logged && <Forgotten pieces={piecesOf(report.unworn_in_window)} windowDays={windowDays} never={totals.never_worn} />}
@@ -69,6 +76,43 @@ export default async function InsightsPage() {
         <Categories pieces={active} />
       </div>
     </div>
+  );
+}
+
+/** What the learned model says about the owner, in plain sentences, and how sure it is. */
+function Taste({ prefs }: { prefs: Preferences }) {
+  // Comfort is written here with its number, so the core's own comfort line is left out.
+  const statements = explainPreferences({ ...prefs, comfort_offset_c: 0 });
+  const comfort = comfortSentence(prefs.comfort_offset_c);
+  const early = prefs.signals < TASTE_MIN_SIGNALS;
+  return (
+    <section className={s.section} aria-labelledby="taste-title">
+      <h2 id="taste-title" className="subhead">
+        Your taste
+      </h2>
+      {early ? (
+        <p className="lede">
+          Keep logging what you wear; after a couple of weeks ootd starts to pick like you do.
+          {prefs.signals > 0 && ` ${plural(prefs.signals, 'choice')} so far.`}
+        </p>
+      ) : (
+        <>
+          {statements.length > 0 ? (
+            <ul className={s.taste}>
+              {statements.map((line) => (
+                <li key={line}>{line}.</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="lede">No strong leanings yet: your picks are spread across styles, so ootd keeps trying a bit of everything.</p>
+          )}
+          <p className="muted small">
+            Learned from {plural(prefs.signals, 'choice')}: what you wore over what you passed, what you loved and what you skipped.
+          </p>
+        </>
+      )}
+      {comfort && <p className={s.comfort}>{comfort}</p>}
+    </section>
   );
 }
 

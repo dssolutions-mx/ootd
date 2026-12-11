@@ -206,3 +206,63 @@ input.num {
   padding-right: 1.5rem;
   color: var(--graphite);
 }
+
+/* ---------- week: each day an ordered list of moments ---------- */
+
+.day {
+  padding: 0.35rem 0 0.6rem;
+  border-bottom: 1px solid var(--hairline);
+}
+.dayHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 52px;
+}
+.dayName {
+  font-weight: 600;
+}
+.moments {
+  display: grid;
+}
+.moment {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 44px;
+  padding-left: 0.85rem;
+  border-left: 2px solid var(--hairline);
+}
+.momentControls {
+  display: flex;
+  margin-right: -0.5rem;
+}
+.iconBtn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--graphite);
+}
+.iconBtn:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--wall-sunk);
+}
+.iconBtn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* Sportswear / Evening: wrap under the range on a phone, sit beside it when there's room. */
+.flags {
+  display: flex;
+  gap: 0 1rem;
+  color: var(--ink);
+  font-size: var(--step--1);
+}

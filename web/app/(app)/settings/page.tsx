@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { MAX_MOMENTS } from '@ootd/core/validate.ts';
 import { ChevronDown } from '@/components/icons';
 import { BandsForm, CityForm, NumbersForm, OccasionsForm, RoutineForm, WashForm } from '@/components/settings/SettingsForms';
 import s from '@/components/settings/settings.module.css';
@@ -24,11 +25,24 @@ export default async function SettingsPage() {
         <CityForm city={settings.city} />
       </Section>
 
-      <Section id="week" title="Your week" lede="The occasion ootd dresses you for on each day, unless you pick another on Today.">
-        <RoutineForm key={key([settings.routine, settings.occasions])} routine={settings.routine} occasions={Object.keys(settings.occasions)} />
+      <Section
+        id="week"
+        title="Your week"
+        lede={`Your usual day, moment by moment: the gym, then the office, say. Up to ${MAX_MOMENTS} a day, in the order you live them. To change just one day, use Today.`}
+      >
+        <RoutineForm
+          key={key([settings.routine, settings.occasions])}
+          routine={settings.routine}
+          occasions={Object.keys(settings.occasions)}
+          max={MAX_MOMENTS}
+        />
       </Section>
 
-      <Section id="occasions" title="Occasions" lede="How dressed up each occasion is, from 1 (gym and lounge) to 5 (suit).">
+      <Section
+        id="occasions"
+        title="Occasions"
+        lede="How dressed up each occasion is, from 1 (gym and lounge) to 5 (suit). Sportswear means a full change in and out of it; evening ones are dressed for the evening’s temperature."
+      >
         <OccasionsForm key={key(settings.occasions)} occasions={settings.occasions} />
       </Section>
 

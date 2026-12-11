@@ -1,27 +1,31 @@
 'use client';
-import { useState, useTransition, type CSSProperties } from 'react';
+import { useId, useState, useTransition, type CSSProperties } from 'react';
 import type { Category } from '@ootd/types.ts';
 import { skipToday, undoOutfit, wearOutfit } from '@/lib/actions';
+import { placeOf, type MomentView } from '@/lib/day';
 import { BODY_ORDER, byBody, capitalize, CATEGORY_LABEL, lastWornText, type Piece } from '@/lib/piece';
 import { Garment } from './Garment';
 import { Swatches } from './Swatches';
 import { useToast } from './Toast';
 
 interface Props {
-  suggestions: { ids: number[]; why: string[] }[];
+  suggestions: MomentView['suggestions'];
   pieces: Record<number, Piece>;
   slots: Record<Category, number[]>;
   occasion: string;
+  /** The moment this one keeps pieces from, e.g. 'office': kept pieces are marked, new ones say "swap in". */
+  carryFrom: string | null;
   /** Pieces unworn this many days (or never) get their "last worn" line. */
   overdueAfter: number;
 }
 
-export function TodayView({ suggestions, pieces, slots, occasion, overdueAfter }: Props) {
+export function TodayView({ suggestions, pieces, slots, occasion, carryFrom, overdueAfter }: Props) {
   const [index, setIndex] = useState(0);
   const [picking, setPicking] = useState(suggestions.length === 0);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [pending, start] = useTransition();
   const toast = useToast();
+  const pickTitle = useId();
   const current = suggestions[index];
   const piecesOf = (ids: number[]) => ids.map((id) => pieces[id]).filter((p): p is Piece => !!p);
 
@@ -29,15 +33,15 @@ export function TodayView({ suggestions, pieces, slots, occasion, overdueAfter }
     start(async () => {
       const res = await wearOutfit(ids, occasion);
       if (!res.ok) return toast({ message: res.error });
-      window.scrollTo(0, 0); // the page turns into "You're dressed": start reading it from the top
+      window.scrollTo(0, 0); // the strip ticks this moment off and the next one opens: read it from the top
       const outfitId = res.outfitId;
       toast({
-        message: 'Logged as today’s outfit.',
+        message: `Logged for ${placeOf(occasion)}.`,
         detail: res.warnings?.join(' '),
         ms: res.warnings?.length ? 10_000 : 6000,
         action: {
           label: 'Undo',
-          run: () => void undoOutfit(outfitId).then((r) => toast({ message: r.ok ? 'Removed from today.' : r.error })),
+          run: () => void undoOutfit(outfitId).then((r) => toast({ message: r.ok ? `Removed from ${placeOf(occasion)}.` : r.error })),
         },
       });
     });
@@ -71,16 +75,16 @@ export function TodayView({ suggestions, pieces, slots, occasion, overdueAfter }
   if (picking) {
     if (!hasCandidates) return null;
     return (
-      <section aria-labelledby="pick-title">
-        <h2 id="pick-title" className="title">
+      <div role="group" aria-labelledby={pickTitle}>
+        <h3 id={pickTitle} className="subhead">
           Pick your own
-        </h2>
+        </h3>
         <p className="lede" style={{ marginTop: '0.5rem' }}>
-          Everything that suits today, longest unworn first. Tap to choose.
+          Everything that suits {placeOf(occasion)} today, longest unworn first. Tap to choose.
         </p>
         {BODY_ORDER.filter((c) => slots[c].length > 0).map((c) => (
           <div className="slot" key={c}>
-            <h3 className="subhead">{CATEGORY_LABEL[c].many}</h3>
+            <h4 className="subhead">{CATEGORY_LABEL[c].many}</h4>
             <ul className="slot-row">
               {piecesOf(slots[c]).map((p) => (
                 <li key={p.id}>
@@ -111,20 +115,24 @@ export function TodayView({ suggestions, pieces, slots, occasion, overdueAfter }
             </button>
           )}
         </div>
-      </section>
+      </div>
     );
   }
 
   if (!current) return null;
   const look = piecesOf(current.ids).sort(byBody);
+  const kept = new Set(current.carried);
+  const from = kept.size > 0 ? carryFrom : null;
   return (
-    <section aria-label="Today’s outfit">
+    <div>
       <ul className="look" key={index}>
         {look.map((p, n) => (
           <li className="look-piece" key={p.id} style={{ '--i': n } as CSSProperties}>
             <Garment piece={p} eager={n < 2} />
             <div className="wall-label">
-              <h2>{capitalize(p.name)}</h2>
+              <h3>{capitalize(p.name)}</h3>
+              {from && kept.has(p.id) && <p className="carry-mark">From {placeOf(from)}</p>}
+              {from && !kept.has(p.id) && p.category !== 'accessory' && <p className="swap-mark">Swap in</p>}
               <p className="muted small">
                 {capitalize(p.subcategory)}
                 {p.pattern !== 'solid' && p.pattern !== 'other' ? `, ${p.pattern}` : ''}
@@ -141,7 +149,7 @@ export function TodayView({ suggestions, pieces, slots, occasion, overdueAfter }
 
       {current.why.length > 0 && (
         <div className="why">
-          <h2 className="subhead">Why it works</h2>
+          <h3 className="subhead">Why it works</h3>
           <ul>
             {current.why.map((line) => (
               <li key={line}>{capitalize(line)}</li>
@@ -158,6 +166,6 @@ export function TodayView({ suggestions, pieces, slots, occasion, overdueAfter }
           {index + 1 < suggestions.length ? 'Another' : 'See all options'}
         </button>
       </div>
-    </section>
+    </div>
   );
 }

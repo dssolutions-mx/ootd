@@ -1,9 +1,11 @@
 'use client';
 import { useId, useState, useTransition, type FormEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { CATEGORIES, WEEKDAYS } from '@ootd/types.ts';
-import type { Category, Settings } from '@ootd/types.ts';
+import type { Category, OccasionDef, Settings, Weekday } from '@ootd/types.ts';
 import { capitalize, CATEGORY_LABEL } from '@/lib/piece';
 import { findCity, resetSettings, saveCity, saveSettings } from '@/lib/settings-actions';
+import { ChevronDown, ChevronUp, CloseIcon } from '../icons';
 import { useToast } from '../Toast';
 import s from './settings.module.css';
 
@@ -154,26 +156,113 @@ export function CityForm({ city }: { city: Settings['city'] }) {
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-export function RoutineForm({ routine, occasions }: { routine: Settings['routine']; occasions: string[] }) {
+/** Each weekday as an ordered list of moments: add from the known occasions, move earlier or later, remove. */
+export function RoutineForm({ routine, occasions, max }: { routine: Settings['routine']; occasions: string[]; max: number }) {
   const { pending, error, save, reset } = useSection('Week', { routine });
+  const [days, setDays] = useState(routine);
+  const [said, setSaid] = useState(''); // read out after a move, add or remove: the change happens away from focus
   // An occasion that was reset away still shows, so saving the week never changes a day by accident.
-  const options = [...new Set([...occasions, ...Object.values(routine)])];
+  const options = [...new Set([...occasions, ...Object.values(routine).flat()])];
+
+  const change = (d: Weekday, list: string[], message: string, focusId: string) => {
+    flushSync(() => setDays({ ...days, [d]: list }));
+    document.getElementById(focusId)?.focus();
+    setSaid(message);
+  };
+  const move = (d: Weekday, n: number, from: number, by: -1 | 1) => {
+    const list = [...days[d]];
+    const [o] = list.splice(from, 1) as [string];
+    const to = from + by;
+    list.splice(to, 0, o);
+    // Focus stays on the moved moment; at either end its arrow is disabled, so the other arrow takes it.
+    const atEnd = by < 0 ? to === 0 : to === list.length - 1;
+    const dir = (by < 0) !== atEnd ? 'up' : 'down';
+    change(d, list, `${capitalize(o)} is now ${to + 1} of ${list.length} on ${DAY_NAMES[n]}.`, `${d}-${o}-${dir}`);
+  };
+
   return (
-    <form onSubmit={submit((f) => save({ routine: Object.fromEntries(WEEKDAYS.map((d) => [d, f.get(d)])) }))}>
+    <form onSubmit={submit(() => save({ routine: days }))}>
       <div className={s.rows}>
-        {WEEKDAYS.map((d, n) => (
-          <label key={d} className={s.row}>
-            <span>{DAY_NAMES[n]}</span>
-            <select name={d} defaultValue={routine[d]} className={s.control}>
-              {options.map((o) => (
-                <option key={o} value={o}>
-                  {capitalize(o)}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
+        {WEEKDAYS.map((d, n) => {
+          const list = days[d];
+          const day = DAY_NAMES[n]!;
+          return (
+            <div key={d} className={s.day} role="group" aria-labelledby={`day-${d}`}>
+              <div className={s.dayHead}>
+                <span id={`day-${d}`} className={s.dayName}>
+                  {day}
+                </span>
+                <select
+                  id={`${d}-add`}
+                  className={s.control}
+                  value=""
+                  disabled={list.length >= max}
+                  aria-label={`Add a moment to ${day}`}
+                  onChange={(e) => {
+                    const o = e.target.value;
+                    // A full day disables this select: then focus the new moment's remove button instead.
+                    change(d, [...list, o], `${capitalize(o)} added to ${day}.`, list.length + 1 >= max ? `${d}-${o}-x` : `${d}-add`);
+                  }}
+                >
+                  <option value="" disabled>
+                    {list.length >= max ? `Full: ${max} moments` : 'Add a moment'}
+                  </option>
+                  {options
+                    .filter((o) => !list.includes(o))
+                    .map((o) => (
+                      <option key={o} value={o}>
+                        {capitalize(o)}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <ol className={s.moments}>
+                {list.map((o, i) => (
+                  <li key={o} className={s.moment}>
+                    <span>{capitalize(o)}</span>
+                    {list.length > 1 && (
+                      <span className={s.momentControls}>
+                        <button
+                          type="button"
+                          id={`${d}-${o}-up`}
+                          className={s.iconBtn}
+                          disabled={i === 0}
+                          aria-label={`Move ${o} earlier on ${day}`}
+                          onClick={() => move(d, n, i, -1)}
+                        >
+                          <ChevronUp width={18} height={18} />
+                        </button>
+                        <button
+                          type="button"
+                          id={`${d}-${o}-down`}
+                          className={s.iconBtn}
+                          disabled={i === list.length - 1}
+                          aria-label={`Move ${o} later on ${day}`}
+                          onClick={() => move(d, n, i, 1)}
+                        >
+                          <ChevronDown width={18} height={18} />
+                        </button>
+                        <button
+                          type="button"
+                          id={`${d}-${o}-x`}
+                          className={s.iconBtn}
+                          aria-label={`Remove ${o} from ${day}`}
+                          onClick={() => change(d, list.filter((x) => x !== o), `${capitalize(o)} removed from ${day}.`, `${d}-add`)}
+                        >
+                          <CloseIcon />
+                        </button>
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          );
+        })}
       </div>
+      <p className="visually-hidden" aria-live="polite">
+        {said}
+      </p>
       <Footer label="Week" pending={pending} error={error} onReset={reset} />
     </form>
   );
@@ -185,8 +274,15 @@ export function OccasionsForm({ occasions }: { occasions: Settings['occasions'] 
   const { pending, error, save, reset } = useSection('Occasions', { occasions });
   const names = Object.keys(occasions);
   const collect = (f: FormData) => {
-    const out: Record<string, { min: number; max: number }> = {};
-    for (const name of names) out[name] = { min: Number(f.get(`min:${name}`)), max: Number(f.get(`max:${name}`)) };
+    const out: Record<string, OccasionDef> = {};
+    for (const name of names) {
+      out[name] = {
+        min: Number(f.get(`min:${name}`)),
+        max: Number(f.get(`max:${name}`)),
+        active: f.get(`active:${name}`) === 'on',
+        evening: f.get(`evening:${name}`) === 'on',
+      };
+    }
     const added = String(f.get('new-name') ?? '').trim();
     if (added) out[added] = { min: Number(f.get('new-min')), max: Number(f.get('new-max')) };
     save({ occasions: out });
@@ -201,6 +297,16 @@ export function OccasionsForm({ occasions }: { occasions: Settings['occasions'] 
               <Scale name={`min:${name}`} value={occasions[name]!.min} label={`${name}, least formal`} />
               to
               <Scale name={`max:${name}`} value={occasions[name]!.max} label={`${name}, most formal`} />
+            </span>
+            <span className={s.flags}>
+              <label className={s.check}>
+                <input type="checkbox" name={`active:${name}`} defaultChecked={occasions[name]!.active} />
+                Sportswear<span className="visually-hidden"> for {name}</span>
+              </label>
+              <label className={s.check}>
+                <input type="checkbox" name={`evening:${name}`} defaultChecked={occasions[name]!.evening} />
+                Evening<span className="visually-hidden"> for {name}</span>
+              </label>
             </span>
           </div>
         ))}

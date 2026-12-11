@@ -2,7 +2,7 @@
 // so both teach the model the same way.
 import type { DateString, Db, DayPlan, MomentPlan, Outfit, Settings } from '../types.ts';
 import { featuresOf } from './compose.ts';
-import { loadPreferences, recordFeedback, savePreferences } from './learn-store.ts';
+import { listFeedback, loadPreferences, recordFeedback, savePreferences } from './learn-store.ts';
 import { preferenceBonus, updateComfort, updateLiked, updatePairwise, updateRejectedItem } from './learn.ts';
 import * as repo from './repo.ts';
 import { addDays, validateWear } from './rules.ts';
@@ -111,9 +111,15 @@ export async function rejectPair(db: Db, date: DateString, a: number, b: number)
   await recordFeedback(db, { date, occasion: null, kind: 'rejected_pair', item_ids: [a, b], features: null });
 }
 
-/** "Too cold" / "too warm": shifts the personal comfort offset by a degree. */
+/**
+ * "Too cold" / "too warm": shifts the personal comfort offset by a degree, once per day and direction.
+ * Feeling cold at the gym and again at the office is one cold day, not two degrees.
+ */
 export async function feel(db: Db, date: DateString, how: 'too_cold' | 'too_warm'): Promise<number> {
-  const prefs = updateComfort(await loadPreferences(db), how);
+  const current = await loadPreferences(db);
+  const already = (await listFeedback(db, { since: date })).some((e) => e.date === date && e.kind === how);
+  if (already) return current.comfort_offset_c;
+  const prefs = updateComfort(current, how);
   await savePreferences(db, prefs);
   await recordFeedback(db, { date, occasion: null, kind: how, item_ids: [], features: null });
   return prefs.comfort_offset_c;
