@@ -33,6 +33,7 @@ If `ootd` isn't found, install it from https://github.com/dssolutions-mx/ootd (N
 | `ootd like [<outfit-id>]` | Save an outfit as liked (the latest by default) |
 | `ootd add --data '<json>' [--photo <file>]` | Add one piece |
 | `ootd edit <id> [--data '<partial json>'] [--photo <file>]` | Fix a piece |
+| `ootd cutouts` | Make missing background cutouts for pieces that already have a photo |
 | `ootd find <text>` | Map words ("grey chinos") to ids |
 | `ootd list [--category <c>] [--status active\|retired\|all] [--dirty]` | List pieces; `--dirty` = waiting for a wash |
 | `ootd show <id>` · `ootd photo <id>` | One piece with its recent wears · a link to its photo |

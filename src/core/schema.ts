@@ -48,6 +48,7 @@ const STATEMENTS = [
   `create index if not exists outfits_worn_on_idx on outfits (worn_on)`,
   // Added after v0.1 drafts; `add column if not exists` keeps older databases in step.
   `alter table items add column if not exists palette jsonb not null default '[]'::jsonb`,
+  `alter table items add column if not exists cutout_pathname text`,
   `alter table items add column if not exists washed_at timestamptz`,
   // Day plans: today's moments when they differ from the routine ("dinner tonight").
   `create table if not exists day_plans (

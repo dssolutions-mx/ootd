@@ -43,6 +43,11 @@ Case-insensitive match on name, subcategory, colors and notes. This is how an ag
 "my grey chinos" to an id.
 → `Item[]`
 
+### `ootd cutouts`
+For every piece that has a photo and no cutout yet, tries to lift the garment off a plain background (a sheet, a wall, a floor) and stores a transparent PNG next to the original. Photos with a busy background are left as they are. The web app uses the cutout in the flat lay and falls back to the photo.
+
+→ `{ "made": n, "skipped": n, "unchanged": n }`
+
 ### `ootd show <id>`
 → `{ "item": Item, "photo_url": string|null, "recent_wears": DateString[] }` (the last 10)
 

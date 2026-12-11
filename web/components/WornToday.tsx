@@ -3,7 +3,7 @@ import { useId, useOptimistic, useState, useTransition } from 'react';
 import { clearMoment, feelOutfit, likeOutfit } from '@/lib/actions';
 import { placeOf } from '@/lib/day';
 import { byBody, capitalize, type Piece } from '@/lib/piece';
-import { Garment } from './Garment';
+import { Lookbook } from './Lookbook';
 import { HeartIcon } from './icons';
 import { useToast } from './Toast';
 import { attr, focusAfterUpdate } from '@/lib/focus';
@@ -24,7 +24,6 @@ export function WornMoment({ outfitId, liked, pieces, occasion }: { outfitId: nu
   const toast = useToast();
   const feelId = useId();
   const look = pieces.toSorted(byBody);
-
   const toggleLike = () =>
     start(async () => {
       setShownLiked(!shownLiked);
@@ -52,13 +51,7 @@ export function WornMoment({ outfitId, liked, pieces, occasion }: { outfitId: nu
 
   return (
     <div className="worn">
-      <ul className="mini-look" aria-label="What you wore">
-        {look.map((p) => (
-          <li key={p.id}>
-            <Garment piece={p} />
-          </li>
-        ))}
-      </ul>
+      <Lookbook pieces={look} compact />
       <p className="mini-names">{capitalize(look.map((p) => p.name).join(', '))}</p>
       <div className="worn-actions">
         <button type="button" className="btn btn-s like-btn" aria-pressed={shownLiked} onClick={toggleLike} disabled={pending}>

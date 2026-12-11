@@ -103,6 +103,7 @@ export function toPiece(item: Item, today: string): Piece {
     swatches,
     measured,
     photo: item.photo_pathname ? `/photo/${item.photo_pathname}` : null,
+    cutout: item.cutout_pathname ? `/photo/${item.cutout_pathname}` : null,
     lastWorn: item.last_worn_on,
     daysSince: item.last_worn_on ? daysBetween(item.last_worn_on, today) : null,
     wearCount: item.wear_count,

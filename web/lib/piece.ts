@@ -11,6 +11,8 @@ export interface Piece {
   swatches: Swatch[];
   measured: boolean;
   photo: string | null;
+  /** Transparent cutout when one was stored; otherwise the flat lay uses `photo`. */
+  cutout: string | null;
   lastWorn: string | null;
   daysSince: number | null;
   wearCount: number;

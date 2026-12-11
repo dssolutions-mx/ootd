@@ -256,6 +256,7 @@ export async function deleteItem(itemId: unknown): Promise<ActionResult> {
     const deleted = await repo.deleteUnwornItem(await getDb(), id(itemId));
     if (!deleted) return { ok: false, error: 'Pieces you’ve worn can’t be deleted. Retire it instead to keep its history.' };
     if (deleted.photo_pathname) await getPhotos().remove(deleted.photo_pathname).catch(() => {}); // an orphaned photo is harmless
+    if (deleted.cutout_pathname) await getPhotos().remove(deleted.cutout_pathname).catch(() => {});
     refreshAll();
     return { ok: true };
   });

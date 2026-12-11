@@ -530,6 +530,60 @@ function closeGaps(garment: number[], g: Grid, rows: number, r = 2): number[] {
   return closed.sort((a, b) => a - b);
 }
 
+/**
+ * Which pixels are the garment, for a one-time cutout. Same border test as extractPalette, on a finer grid.
+ * Null when the border isn't one plain background (a busy room, or the garment fills the frame): keep the photo.
+ */
+export function foregroundMask(img: RawImage): Uint8Array | null {
+  const { data, width, height, channels } = img;
+  if (!(width > 0 && height > 0 && Number.isInteger(width) && Number.isInteger(height)))
+    throw new Error(`Bad image size: ${width}x${height}`);
+  if (channels !== 3 && channels !== 4) throw new Error(`Bad channel count: ${channels}`);
+  if (data.length < width * height * channels) throw new Error('Image data is shorter than width × height × channels');
+
+  const step = Math.max(2, Math.ceil(Math.sqrt((width * height) / 80_000)));
+  const bw = Math.max(1, Math.round(width * BORDER));
+  const bh = Math.max(1, Math.round(height * BORDER));
+  const cols = Math.ceil((width - (step >> 1)) / step);
+  const rows = Math.ceil((height - (step >> 1)) / step);
+  const labs: Lab[] = [];
+  const border: number[] = [];
+  const cell: number[] = [];
+  const sampleAt = new Map<number, number>();
+  for (let y = step >> 1; y < height; y += step) {
+    for (let x = step >> 1; x < width; x += step) {
+      const p = (y * width + x) * channels;
+      if (channels === 4 && data[p + 3]! < 128) continue;
+      const key = ((y - (step >> 1)) / step) * cols + (x - (step >> 1)) / step;
+      cell.push(key);
+      sampleAt.set(key, labs.length);
+      if (x < bw || x >= width - bw || y < bh || y >= height - bh) border.push(labs.length);
+      labs.push(linearToOklab(LINEAR[data[p]!]!, LINEAR[data[p + 1]!]!, LINEAR[data[p + 2]!]!));
+    }
+  }
+  const bgMembers = findBackground(labs, border);
+  if (!bgMembers) return null;
+  const bg = meanLab(labs, bgMembers);
+  const rms = Math.sqrt(bgMembers.reduce((s, i) => s + bgDist(labs[i]!, bg) ** 2, 0) / bgMembers.length);
+  const cutoff = clamp(3 * rms, 0.04, 0.1);
+  const kept = labs.map((_, i) => i).filter((i) => bgDist(labs[i]!, bg) > cutoff);
+  if (kept.length < MIN_COVERAGE * labs.length) return null;
+  const garment = new Set(closeGaps(kept, { cols, cell, sampleAt }, rows));
+
+  const alpha = new Uint8Array(width * height);
+  for (const i of garment) {
+    const key = cell[i]!;
+    const col = key % cols;
+    const row = (key - col) / cols;
+    const x0 = col * step;
+    const y0 = row * step;
+    const x1 = Math.min(width, x0 + step);
+    const y1 = Math.min(height, y0 + step);
+    for (let y = y0; y < y1; y++) alpha.fill(255, y * width + x0, y * width + x1);
+  }
+  return alpha;
+}
+
 /** 1 for garment samples within two grid steps of the background (or the frame), else 0. */
 function edgeRings(garment: number[], g: Grid, n: number): Uint8Array {
   const inGarment = new Uint8Array(n);

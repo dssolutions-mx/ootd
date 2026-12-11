@@ -21,7 +21,7 @@ function item(id: number, over: Partial<Item> = {}): Item {
   return {
     id, name: `item ${id}`, category: 'top', subcategory: 'shirt', colors: ['white'], palette: [], pattern: 'solid',
     formality: 3, warmth: 2, seasons: [], wears_before_wash: 3, wears_since_wash: 0, status: 'active',
-    photo_pathname: null, notes: null, created_at: '2026-01-01T00:00:00Z', last_worn_on: null, wear_count: 0, ...over,
+    photo_pathname: null, cutout_pathname: null, notes: null, created_at: '2026-01-01T00:00:00Z', last_worn_on: null, wear_count: 0, ...over,
   };
 }
 

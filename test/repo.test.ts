@@ -54,6 +54,7 @@ test('insertItem applies defaults and returns a full Item', async () => {
   assert.deepEqual(item.colors, ['navy', 'white']);
   assert.equal(item.notes, null);
   assert.equal(item.photo_pathname, null);
+  assert.equal(item.cutout_pathname, null);
   assert.equal(item.status, 'active');
   assert.equal(item.wears_since_wash, 0);
   assert.equal(item.wears_before_wash, 2);
@@ -78,10 +79,11 @@ test('schema rejects out-of-range values', async () => {
 
 test('updateItem changes only the given keys', async () => {
   const item = await add({ notes: 'gift' });
-  const updated = await repo.updateItem(db, item.id, { name: 'navy shirt', colors: ['navy'], notes: null, photo_pathname: 'items/1.jpg', warmth: undefined });
+  const updated = await repo.updateItem(db, item.id, { name: 'navy shirt', colors: ['navy'], notes: null, photo_pathname: 'items/1.jpg', cutout_pathname: 'items/1.png', warmth: undefined });
   assert.equal(updated.name, 'navy shirt');
   assert.deepEqual(updated.colors, ['navy']);
   assert.equal(updated.notes, null);
+  assert.equal(updated.cutout_pathname, 'items/1.png');
   assert.equal(updated.photo_pathname, 'items/1.jpg');
   assert.equal(updated.warmth, 2);
   assert.equal(updated.subcategory, 'shirt');

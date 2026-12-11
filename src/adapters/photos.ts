@@ -35,7 +35,7 @@ export async function downscale(image: Buffer): Promise<Buffer> {
   }
 }
 
-const newPathname = (itemId: number) => `items/${itemId}-${randomBytes(4).toString('hex')}.jpg`;
+const newPathname = (itemId: number, ext: 'jpg' | 'png') => `items/${itemId}-${randomBytes(4).toString('hex')}.${ext}`;
 
 export function openPhotoStore(env: NodeJS.ProcessEnv = process.env): PhotoStore {
   // Namespaced so a project's generic BLOB_READ_WRITE_TOKEN never sends the owner's photos to someone else's store.
@@ -45,7 +45,11 @@ export function openPhotoStore(env: NodeJS.ProcessEnv = process.env): PhotoStore
       kind: 'blob',
       async put(itemId, image) {
         const data = await downscale(image);
-        const result = await blob.put(newPathname(itemId), data, { access: 'private', contentType: 'image/jpeg', token });
+        const result = await blob.put(newPathname(itemId, 'jpg'), data, { access: 'private', contentType: 'image/jpeg', token });
+        return result.pathname;
+      },
+      async putCutout(itemId, png) {
+        const result = await blob.put(newPathname(itemId, 'png'), png, { access: 'private', contentType: 'image/png', token });
         return result.pathname;
       },
       // Private blobs need auth to read, so hand out a presigned GET URL scoped to this one blob.
@@ -74,9 +78,15 @@ export function openPhotoStore(env: NodeJS.ProcessEnv = process.env): PhotoStore
     kind: 'local',
     async put(itemId, image) {
       const data = await downscale(image);
-      const pathname = newPathname(itemId);
+      const pathname = newPathname(itemId, 'jpg');
       await mkdir(dirname(file(pathname)), { recursive: true });
       await writeFile(file(pathname), data);
+      return pathname;
+    },
+    async putCutout(itemId, png) {
+      const pathname = newPathname(itemId, 'png');
+      await mkdir(dirname(file(pathname)), { recursive: true });
+      await writeFile(file(pathname), png);
       return pathname;
     },
     async link(pathname) {
