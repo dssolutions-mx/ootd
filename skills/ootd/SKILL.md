@@ -25,7 +25,7 @@ If `ootd` isn't found, install it from https://github.com/dssolutions-mx/ootd (N
 
 | Command | Use it to |
 |---|---|
-| `ootd today [--date YYYY-MM-DD]` | Get the day: weather and its moments (gym, office, dinner…), each with ranked suggestions and candidates per slot |
+| `ootd today [--date YYYY-MM-DD] [--occasion <o>] [--formality 3-4] [--temp 10] [--rain 60] [--mood neutral\|earthy\|dark\|bright] [--clear]` | Get the day. The extra flags tweak one moment for that date only and are remembered |
 | `ootd day [--add <o>] [--remove <o>] [--set a,b,c] [--reset]` | Change today's moments ("dinner tonight": `--add dinner`) |
 | `ootd wore <id...> --occasion <o> [--date YYYY-MM-DD] [--liked]` | Log what was worn for one moment. Always pass `--occasion` |
 | `ootd undo [<outfit-id>]` | Remove a logged outfit (the latest by default) and what ootd learned from it |

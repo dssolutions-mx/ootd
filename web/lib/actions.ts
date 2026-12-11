@@ -4,7 +4,9 @@ import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import * as repo from '@ootd/core/repo.ts';
+import { normalizeOverride } from '@ootd/core/override.ts';
 import { momentsFor, normalizeMoments } from '@ootd/core/rules.ts';
+import type { MomentOverride } from '@ootd/types.ts';
 import { MAX_MOMENTS, parseMoments } from '@ootd/core/validate.ts';
 import { feel, likeWorn, logWear, skipPiece, unlikeWorn, unlogWear } from '@ootd/core/wear.ts';
 import type { Db, Settings } from '@ootd/types.ts';
@@ -28,6 +30,27 @@ const id = (value: unknown): number => ids([value])[0]!;
 
 /** Mutations change what every page shows (Today, Closet, the laundry count in the nav), so refresh them all. */
 const refreshAll = () => revalidatePath('/', 'layout');
+
+/** Saves or clears one moment's formality, temperature, rain and mood for today only. */
+export async function setMomentOverride(occasion: unknown, patch: unknown): Promise<ActionResult> {
+  return attempt(async () => {
+    if (typeof occasion !== 'string' || !occasion.trim()) return { ok: false, error: 'Which moment?' };
+    const name = occasion.trim().toLowerCase();
+    const settings = await getSettings();
+    if (!Object.hasOwn(settings.occasions, name)) return { ok: false, error: `${capitalize(name)} isn’t one of your occasions.` };
+    const today = await getToday();
+    const db = await getDb();
+    if (patch == null) {
+      await repo.setMomentOverride(db, today, name, null);
+      refreshAll();
+      return { ok: true };
+    }
+    if (typeof patch !== 'object') return { ok: false, error: 'Those settings aren’t valid.' };
+    await repo.setMomentOverride(db, today, name, normalizeOverride(patch as Partial<MomentOverride>));
+    refreshAll();
+    return { ok: true };
+  });
+}
 
 async function attempt(fn: () => Promise<ActionResult>): Promise<ActionResult> {
   await requireAuth();
