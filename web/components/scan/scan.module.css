@@ -78,7 +78,7 @@
   position: absolute;
   inset: auto 0 0;
   padding: 0.85rem 1rem;
-  background: color-mix(in srgb, var(--wall-raised) 90%, transparent);
+  background: var(--wall-raised);
   font-size: var(--step--1);
   font-weight: 500;
 }
@@ -152,7 +152,7 @@
   border: 0;
   background: none;
   color: var(--graphite);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 500;
   cursor: pointer;
 }
@@ -604,9 +604,8 @@ fieldset > .legend {
   line-height: 1;
 }
 .segLabel {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   line-height: 1.2;
-  opacity: 0.8;
 }
 
 .input {

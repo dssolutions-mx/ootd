@@ -61,6 +61,10 @@ html {
 }
 
 body {
+  /* Bodoni Moda's display optical sizes have sub-pixel hairlines that vanish on screens ("An" loses its A).
+     Pinning a text optical size keeps every stroke solid; fonts without an opsz axis ignore this. */
+  font-optical-sizing: none;
+  font-variation-settings: 'opsz' 11;
   margin: 0;
   background: var(--wall);
   color: var(--ink);
@@ -117,6 +121,11 @@ button {
   border-radius: 2px;
 }
 
+::placeholder {
+  color: var(--graphite);
+  opacity: 1;
+}
+
 .visually-hidden {
   position: absolute !important;
   width: 1px;
@@ -144,8 +153,7 @@ button {
 
 .display {
   font-family: var(--font-display);
-  font-optical-sizing: auto;
-  font-weight: 400;
+  font-weight: 500;
   font-size: var(--step-4);
   line-height: 1.06;
   letter-spacing: -0.015em;
@@ -155,8 +163,7 @@ button {
 
 .title {
   font-family: var(--font-display);
-  font-optical-sizing: auto;
-  font-weight: 400;
+  font-weight: 500;
   font-size: var(--step-3);
   line-height: 1.1;
   letter-spacing: -0.01em;
@@ -206,7 +213,7 @@ button {
 
 .wordmark {
   font-family: var(--font-display);
-  font-optical-sizing: auto;
+  font-weight: 500;
   font-size: 1.75rem;
   line-height: 1;
   letter-spacing: -0.02em;
@@ -257,7 +264,7 @@ button {
   min-height: 44px;
   padding: 0.55rem 0 0.6rem;
   color: var(--graphite);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 500;
   letter-spacing: 0.01em;
   text-decoration: none;
@@ -300,7 +307,7 @@ button {
   border-radius: 1rem;
   background: var(--rinse);
   color: var(--wall);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 600;
   line-height: 1.1rem;
   text-align: center;
@@ -451,15 +458,17 @@ button {
   margin-top: 2rem;
   padding: 0.6rem;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--wall-raised) 90%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--wall-raised); /* solid: names of the pieces scrolling underneath must not show through the buttons */
   box-shadow:
     0 0 0 1px var(--hairline),
     0 10px 30px -12px rgb(0 0 0 / 0.25);
 }
 .action-bar .btn {
   flex: 1;
+}
+/* Outline buttons are see-through by default; on the floating bar they need a solid face. */
+.action-bar .btn:not(.btn-ink):not(:hover) {
+  background: var(--wall-raised);
 }
 @media (min-width: 960px) {
   /* Desktop shows the whole look at once, so the actions sit in the flow instead of floating over it. */
@@ -531,7 +540,8 @@ button {
   width: 0.875rem;
   height: 0.875rem;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px var(--tile-edge);
+  /* A visible edge (≥3:1 against the wall) so navy on the dark wall and white on the light wall still read as a chip. */
+  box-shadow: inset 0 0 0 1px var(--tile-outline);
   flex: none;
 }
 .chips-static {
@@ -728,7 +738,6 @@ button {
 }
 .why li {
   font-family: var(--font-display);
-  font-optical-sizing: auto;
   font-size: var(--step-1);
   line-height: 1.35;
   text-wrap: pretty;
