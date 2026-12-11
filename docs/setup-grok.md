@@ -32,10 +32,12 @@ What the answers mean:
 Ask Grok to run:
 
 ```sh
-npm i -g ootd
+git clone https://github.com/dssolutions-mx/ootd.git && cd ootd
+npm install && npm run build
+npm link                             # puts the `ootd` command on your PATH
 ```
 
-If it fails with a permissions error, have Grok set a user-level npm prefix (`npm config set prefix ~/.npm-global` and add `~/.npm-global/bin` to `PATH`) and try again.
+If `npm link` fails with a permissions error, have Grok set a user-level npm prefix (`npm config set prefix ~/.npm-global` and add `~/.npm-global/bin` to `PATH`) and try again. (Once `ootd` is published to npm, `npm i -g ootd` does all of this.)
 
 ## 3. Choose where your data lives
 
@@ -72,7 +74,7 @@ The reply should show `"db": "neon", "photos": "blob"` in cloud mode, or `"db": 
 The instructions Grok follows ship inside the package. Ask Grok to print them:
 
 ```sh
-cat "$(npm root -g)/ootd/skills/ootd/SKILL.md"
+cat ~/ootd/skills/ootd/SKILL.md   # or wherever Grok cloned the repo
 ```
 
 Then make them standing instructions, whichever way your account supports:

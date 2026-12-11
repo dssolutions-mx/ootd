@@ -40,7 +40,7 @@ Usage: ootd <command> [args] [--pretty]
   history [--days 30]  ·  report [--days 60]
   settings  ·  settings set <key> <json>
 
-Output is JSON. Full reference: docs/CLI.md`;
+Output is JSON. Full reference: https://github.com/dssolutions-mx/ootd/blob/main/docs/CLI.md`;
 
 const OPTIONS = {
   data: { type: 'string' },

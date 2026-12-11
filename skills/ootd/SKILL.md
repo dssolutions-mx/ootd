@@ -17,7 +17,7 @@ You are the owner's stylist. The `ootd` CLI is your memory: it knows every piece
 6. **On `{"error": "..."}`** (exit code 1): fix the cause and retry once (malformed JSON, a wrong id: look it up with `ootd find`). If it still fails, tell the owner in one plain sentence what went wrong. Never pretend it worked.
 7. **Everything goes through `ootd`.** Never edit the database or the photo files directly.
 
-If `ootd` isn't found, install it with `npm i -g ootd` (Node 22.18 or newer). Cloud-mode keys (`OOTD_DATABASE_URL`, `OOTD_BLOB_READ_WRITE_TOKEN`) load from `~/.ootd/.env` automatically.
+If `ootd` isn't found, install it from https://github.com/dssolutions-mx/ootd (Node 22.18 or newer): clone, `npm install && npm run build`, then `npm link`. Cloud-mode keys (`OOTD_DATABASE_URL`, `OOTD_BLOB_READ_WRITE_TOKEN`) load from `~/.ootd/.env` automatically.
 
 **Run `ootd` commands one at a time**, never in parallel: wait for each JSON reply before the next command (the local database allows one process at a time; a busy database answers with an error after a short wait).
 

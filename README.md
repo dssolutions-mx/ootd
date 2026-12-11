@@ -88,17 +88,21 @@ Needs Node 22.18+. No accounts: data lives in `~/.ootd` (an embedded Postgres vi
 photos folder).
 
 ```sh
-npm i -g ootd
+git clone https://github.com/dssolutions-mx/ootd.git && cd ootd
+npm install && npm run build
+npm link                             # puts the `ootd` command on your PATH
 ootd init --city "Lisbon" --sample   # your city; --sample adds ~20 example pieces
 ootd today --pretty
 ```
 
+(`ootd` isn't on npm yet. Once it is, `npm i -g ootd` replaces the first three lines.)
+
 Then hook up your agent:
 
 - **Grok Bot:** [docs/setup-grok.md](docs/setup-grok.md).
-- **Claude Code:** the skill ships in the package. Copy it in, then ask "what should I wear today?"
+- **Claude Code:** the skill is in the repo. Copy it in, then ask "what should I wear today?"
   ```sh
-  cp -r "$(npm root -g)/ootd/skills/ootd" ~/.claude/skills/
+  cp -r skills/ootd ~/.claude/skills/
   ```
 - **Codex and other agents that load Agent Skills:** copy the same `skills/ootd` folder.
 - **Anything else with a terminal:** paste [skills/ootd/SKILL.md](skills/ootd/SKILL.md) into its
@@ -107,7 +111,7 @@ Then hook up your agent:
 ### The web app
 
 ```sh
-git clone <this repo> ootd && cd ootd
+git clone https://github.com/dssolutions-mx/ootd.git && cd ootd
 npm install
 node src/cli.ts init --city "Lisbon" --sample
 npm run dev -w web            # http://localhost:3000

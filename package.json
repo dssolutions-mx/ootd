@@ -4,6 +4,14 @@
   "description": "Give your AI agent your closet. It picks your outfit every morning, tracks what you wore, and rotates the clothes you forgot you had.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dssolutions-mx/ootd.git"
+  },
+  "homepage": "https://github.com/dssolutions-mx/ootd#readme",
+  "bugs": {
+    "url": "https://github.com/dssolutions-mx/ootd/issues"
+  },
   "bin": {
     "ootd": "dist/cli.js"
   },
