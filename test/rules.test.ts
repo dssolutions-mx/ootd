@@ -148,12 +148,14 @@ test('occasionFor: override (trimmed, lowercased) wins, else routine', () => {
   assert.equal(occasionFor('2026-12-13', S), 'relaxed');
   assert.equal(occasionFor(DATE, S, '  Dinner '), 'dinner');
   assert.equal(occasionFor(DATE, S, '   '), 'office');
-  const partial = { ...S, routine: { ...S.routine, thu: '' } };
+  const partial = { ...S, routine: { ...S.routine, thu: [] } };
   assert.equal(occasionFor(DATE, partial), 'casual');
+  assert.equal(occasionFor(DATE, { ...S, routine: { ...S.routine, thu: ['Gym', 'office'] } }), 'gym', 'the first moment');
 });
 
 test('formalityFor falls back to casual for unknown occasions', () => {
   assert.deepEqual(formalityFor('office', S), { min: 3, max: 4 });
+  assert.deepEqual(formalityFor('dinner', S), { min: 3, max: 4 }, 'just the range, not the flags');
   assert.deepEqual(formalityFor('site visit', S), S.occasions.casual);
   assert.deepEqual(formalityFor('constructor', S), S.occasions.casual);
   assert.deepEqual(formalityFor('anything', { ...S, occasions: {} }), { min: 1, max: 5 });
@@ -443,7 +445,7 @@ test('sample wardrobe covers every routine occasion across the warmth bands', ()
     ['2027-07-15', 34],
   ];
   for (const [date, temp] of days) {
-    for (const occasion of new Set(Object.values(S.routine))) {
+    for (const occasion of new Set([...Object.values(S.routine).flat(), 'gym', 'dinner', 'party'])) {
       for (const rain of [0, 80]) {
         const p = plan(items, { date, occasion, weather: weather(temp, rain, date) });
         const label = `${occasion} ${date} ${temp}°C rain ${rain}%`;
@@ -499,7 +501,10 @@ test('validateWear warns about dirty items, repeats and incomplete outfits', () 
   assert.ok(!validateWear([2, 4], items, outfits, DATE, S).warnings.some((w) => w.startsWith('Same outfit')));
   assert.deepEqual(validateWear([2, 4], items, outfits, DATE, S).warnings, ['No top and bottom, or one-piece, in this outfit.']);
   // Logged twice on the same day.
-  assert.ok(validateWear([2, 1, 4], items, outfits, '2026-12-03', S).warnings.includes('Same outfit as on 2026-12-03 (today).'));
+  assert.ok(
+    !validateWear([2, 1, 4], items, outfits, '2026-12-03', S).warnings.some((w) => w.startsWith('Same outfit')),
+    'the same set later the same day is keeping it on (office → dinner), not a repeat',
+  );
   // Exactly at the edge of the window.
   assert.ok(validateWear([1, 2, 4], items, outfits, '2026-12-24', S).warnings.includes('Same outfit as on 2026-12-03 (21 days ago).'));
   assert.ok(!validateWear([1, 2, 4], items, outfits, '2026-12-25', S).warnings.some((w) => w.startsWith('Same outfit')));

@@ -12,7 +12,7 @@ const ITEM_SELECT = `
          ${day('w.last_worn_on')} as last_worn_on, coalesce(w.wear_count, 0)::int as wear_count
   from items i
   left join (
-    select oi.item_id, max(o.worn_on) as last_worn_on, count(*) as wear_count
+    select oi.item_id, max(o.worn_on) as last_worn_on, count(distinct o.worn_on) as wear_count
     from outfit_items oi join outfits o on o.id = oi.outfit_id
     group by oi.item_id
   ) w on w.item_id = i.id`;
@@ -27,6 +27,12 @@ const ITEM_COLUMNS = new Set([
   'wears_before_wash', 'notes', 'status', 'wears_since_wash', 'photo_pathname',
 ]);
 const JSONB_COLUMNS = new Set(['palette']);
+
+/** True when item `i` is in another outfit `o2` on `day` that was logged after its last wash: then it's the same day's wear. */
+const wornThatDay = (day: string, notOutfit = 'null') => `exists (
+  select 1 from outfit_items oi2 join outfits o2 on o2.id = oi2.outfit_id
+  where oi2.item_id = i.id and o2.worn_on = ${day} and o2.id is distinct from ${notOutfit}
+    and (i.washed_at is null or o2.created_at > i.washed_at))`;
 
 // Filler words people say but items aren't named with ("my grey chinos").
 const STOPWORDS = new Set(['my', 'the', 'a', 'an', 'that', 'this', 'these', 'those', 'one', 'pair', 'of']);
@@ -151,7 +157,10 @@ export async function latestOutfit(db: Db): Promise<Outfit | null> {
   return outfit ?? null;
 }
 
-/** Logs the outfit, its items and their wash counts in one atomic statement. */
+/**
+ * Logs the outfit, its items and their wash counts in one atomic statement. A piece already in another
+ * outfit that day (office, then dinner) isn't counted twice: it's one wear.
+ */
 export async function insertOutfit(
   db: Db,
   o: { worn_on: DateString; occasion: string; weather: Weather | null; liked: boolean; item_ids: number[] },
@@ -165,7 +174,9 @@ export async function insertOutfit(
        select distinct new_o.id, x from new_o, unnest($5::int[]) x
        returning item_id
      ), washed as (
-       update items set wears_since_wash = wears_since_wash + 1 where id = any($5::int[]) returning id
+       update items i set wears_since_wash = i.wears_since_wash + 1
+       where i.id = any($5::int[]) and not ${wornThatDay('$1::date')}
+       returning i.id
      )
      select ${outfitCols(`coalesce((select array_agg(item_id order by item_id) from new_oi), '{}')`)} from new_o o`,
     [o.worn_on, o.occasion, o.weather && JSON.stringify(o.weather), o.liked, o.item_ids],
@@ -173,7 +184,10 @@ export async function insertOutfit(
   return outfit!;
 }
 
-/** Deletes the outfit and gives its items one wear back (never below 0), in one atomic statement. */
+/**
+ * Deletes the outfit and gives its items one wear back (never below 0), in one atomic statement. A piece
+ * another outfit that day still has keeps its wear.
+ */
 export async function deleteOutfit(db: Db, id: number): Promise<Outfit | null> {
   // The statement snapshot still sees the outfit_items rows the cascade removes, so item_ids survive.
   const [outfit] = await db.query<Outfit>(
@@ -186,6 +200,7 @@ export async function deleteOutfit(db: Db, id: number): Promise<Outfit | null> {
        from gone g
        where i.id in (select item_id from outfit_items where outfit_id = $1)
          and (i.washed_at is null or i.washed_at < g.created_at)
+         and not ${wornThatDay('g.worn_on', 'g.id')}
        returning i.id
      )
      select ${outfitCols()} from gone o`,
@@ -201,6 +216,24 @@ export async function setOutfitLiked(db: Db, id: number, liked: boolean): Promis
   );
   if (!outfit) throw new Error(`outfit ${id} not found`);
   return outfit;
+}
+
+// ---- day plans ----
+
+/** Today's moments when they differ from the routine ("dinner tonight"), or null. */
+export async function getDayPlan(db: Db, date: DateString): Promise<string[] | null> {
+  const [row] = await db.query<{ occasions: string[] }>('select occasions from day_plans where date = $1', [date]);
+  return row?.occasions ?? null;
+}
+
+/** Stores the day's moments; null removes the override (back to the routine). */
+export async function setDayPlan(db: Db, date: DateString, occasions: string[] | null): Promise<void> {
+  if (occasions === null) await db.query('delete from day_plans where date = $1', [date]);
+  else
+    await db.query(
+      'insert into day_plans (date, occasions) values ($1, $2) on conflict (date) do update set occasions = excluded.occasions',
+      [date, occasions],
+    );
 }
 
 // ---- rejections ----
@@ -235,13 +268,14 @@ export async function resetWash(db: Db, ids?: number[]): Promise<number> {
   return row!.n;
 }
 
-/** Dates the item was worn, newest first. */
+/** Days the item was worn, newest first (two outfits on one day are one wear). */
 export async function recentWears(db: Db, itemId: number, limit = 10): Promise<DateString[]> {
   const rows = await db.query<{ worn_on: DateString }>(
     `select ${day('o.worn_on')} as worn_on
      from outfits o join outfit_items oi on oi.outfit_id = o.id
      where oi.item_id = $1
-     order by o.worn_on desc, o.id desc
+     group by o.worn_on
+     order by o.worn_on desc
      limit $2`,
     [itemId, limit],
   );

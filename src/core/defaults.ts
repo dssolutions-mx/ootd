@@ -2,15 +2,18 @@ import type { NewItem, Settings } from '../types.ts';
 
 export const DEFAULT_SETTINGS: Settings = {
   city: null,
-  routine: { mon: 'office', tue: 'office', wed: 'office', thu: 'office', fri: 'office', sat: 'casual', sun: 'relaxed' },
+  routine: { mon: ['office'], tue: ['office'], wed: ['office'], thu: ['office'], fri: ['office'], sat: ['casual'], sun: ['relaxed'] },
   occasions: {
     office: { min: 3, max: 4 },
     casual: { min: 2, max: 3 },
     relaxed: { min: 1, max: 2 },
-    gym: { min: 1, max: 2 },
-    dinner: { min: 3, max: 4 },
+    gym: { min: 1, max: 1, active: true }, // sportswear only: jeans aren't training clothes
+    run: { min: 1, max: 1, active: true },
+    training: { min: 1, max: 1, active: true },
+    dinner: { min: 3, max: 4, evening: true },
     formal: { min: 4, max: 5 },
-    date: { min: 3, max: 4 },
+    date: { min: 3, max: 4, evening: true },
+    party: { min: 3, max: 4, evening: true },
     travel: { min: 1, max: 3 },
     outdoor: { min: 1, max: 2 },
   },
@@ -149,6 +152,11 @@ export const SAMPLE_ITEMS: NewItem[] = [
     seasons: ['fall', 'winter'],
   },
   { name: 'grey running shoes', category: 'shoes', subcategory: 'running shoes', colors: ['grey'], formality: 1, warmth: 2 },
+  { name: 'black training tee', category: 'top', subcategory: 'training tee', colors: ['black'], formality: 1, warmth: 1, wears_before_wash: 1 },
+  { name: 'grey training tee', category: 'top', subcategory: 'training tee', colors: ['grey'], formality: 1, warmth: 1, wears_before_wash: 1 },
+  { name: 'black training shorts', category: 'bottom', subcategory: 'training shorts', colors: ['black'], formality: 1, warmth: 1, wears_before_wash: 1 },
+  { name: 'charcoal joggers', category: 'bottom', subcategory: 'joggers', colors: ['charcoal'], formality: 1, warmth: 2, wears_before_wash: 2 },
+  { name: 'navy zip hoodie', category: 'outerwear', subcategory: 'hoodie', colors: ['navy'], formality: 1, warmth: 3 },
   { name: 'brown leather belt', category: 'accessory', subcategory: 'belt', colors: ['brown'], formality: 3, warmth: 1 },
   {
     name: 'grey wool scarf',

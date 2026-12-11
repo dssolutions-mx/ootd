@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, test } from 'node:test';
 import sharp from 'sharp';
-import type { Item, Outfit, Report, Settings, TodayPlan } from '../src/types.ts';
+import type { DayPlan, Item, Outfit, Report, Settings, TodayPlan } from '../src/types.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 let home: string;
@@ -34,6 +34,7 @@ function fails(pattern: RegExp, ...args: string[]) {
 }
 
 const pick = (plan: TodayPlan) => [plan.slots.top[0]!.id, plan.slots.bottom[0]!.id, plan.slots.shoes[0]!.id];
+const only = (day: DayPlan) => day.moments[0]!;
 
 describe('ootd CLI (local mode)', () => {
   before(() => {
@@ -53,7 +54,7 @@ describe('ootd CLI (local mode)', () => {
   });
 
   test('today → wore → rotation → undo', () => {
-    const plan: TodayPlan = ok('today', '--date', '2026-12-10', '--occasion', 'casual');
+    const plan: TodayPlan = only(ok('today', '--date', '2026-12-10', '--occasion', 'casual'));
     assert.equal(plan.occasion, 'casual');
     assert.equal(plan.weather, null); // no city set
     const ids = pick(plan);
@@ -62,7 +63,7 @@ describe('ootd CLI (local mode)', () => {
     assert.deepEqual([...worn.outfit.item_ids].sort(), [...ids].sort());
     assert.deepEqual(worn.warnings, []);
 
-    const next: TodayPlan = ok('today', '--date', '2026-12-11', '--occasion', 'casual');
+    const next: TodayPlan = only(ok('today', '--date', '2026-12-11', '--occasion', 'casual'));
     assert.notEqual(next.slots.top[0]?.id, ids[0], "yesterday's top should not lead the next day");
 
     const repeat = ok('wore', ...ids.map(String), '--date', '2026-12-12');
@@ -75,10 +76,10 @@ describe('ootd CLI (local mode)', () => {
   });
 
   test('reject pairs show up in the plan', () => {
-    const plan: TodayPlan = ok('today', '--date', '2026-12-13');
+    const plan: TodayPlan = only(ok('today', '--date', '2026-12-13'));
     const [a, b] = [plan.slots.top[0]!.id, plan.slots.bottom[0]!.id];
     ok('reject', String(a), String(b));
-    const after: TodayPlan = ok('today', '--date', '2026-12-13');
+    const after: TodayPlan = only(ok('today', '--date', '2026-12-13'));
     assert.ok(after.avoid_pairs.some(([x, y]) => x === Math.min(a, b) && y === Math.max(a, b)));
   });
 
@@ -147,22 +148,65 @@ describe('ootd CLI (local mode)', () => {
     fails(/no item with id/, 'show', String(unworn[0]!.id));
   });
 
+  test('a day with several moments: gym, office, dinner', () => {
+    const date = '2026-12-16'; // a Wednesday: the routine says office
+    assert.deepEqual(ok('day', '--date', date).occasions, ['office']);
+    assert.deepEqual(ok('day', '--date', date, '--set', 'gym,office').occasions, ['gym', 'office']);
+    const set = ok('day', '--date', date, '--add', 'dinner');
+    assert.deepEqual(set.occasions, ['gym', 'office', 'dinner']);
+    assert.equal(set.custom, true);
+    fails(/twice/, 'day', '--date', date, '--add', 'gym');
+
+    const day: DayPlan = ok('today', '--date', date);
+    assert.deepEqual(day.moments.map((m) => m.occasion), ['gym', 'office', 'dinner']);
+    const [gym, office, dinner] = day.moments;
+    assert.equal(gym!.active, true);
+    assert.equal(dinner!.evening, true);
+    assert.equal(dinner!.carry_from, 'office', 'dinner starts from the office outfit');
+
+    // Log the gym first: wore without --occasion takes the first moment not logged yet.
+    const g = gym!.suggestions[0]!;
+    assert.ok(g, 'a gym outfit exists in the sample closet');
+    assert.equal(ok('wore', ...g.item_ids.map(String), '--date', date).outfit.occasion, 'gym');
+    const o = office!.suggestions[0]!;
+    assert.ok(!o.item_ids.some((id) => g.item_ids.includes(id) && gym!.slots.top.some((c) => c.id === id)), 'no gym top at the office');
+    assert.equal(ok('wore', ...o.item_ids.map(String), '--date', date).outfit.occasion, 'office');
+
+    const after: DayPlan = ok('today', '--date', date);
+    assert.ok(after.moments[0]!.worn && after.moments[1]!.worn && !after.moments[2]!.worn);
+    const d = after.moments[2]!.suggestions[0]!;
+    assert.ok(d.carried.length > 0, 'dinner keeps pieces from the office');
+
+    assert.deepEqual(ok('day', '--date', date, '--remove', 'dinner').occasions, ['gym', 'office']);
+    assert.equal(ok('day', '--date', date, '--reset').custom, false);
+  });
+
+  test('learning: feel and taste', () => {
+    assert.equal(ok('feel', 'cold').comfort_offset_c, 1);
+    assert.equal(ok('feel', 'cold').comfort_offset_c, 2);
+    assert.equal(ok('feel', 'warm').comfort_offset_c, 1);
+    fails(/usage: ootd feel/, 'feel', 'hot');
+    const taste = ok('taste');
+    assert.equal(typeof taste.signals, 'number');
+    assert.ok(Array.isArray(taste.statements));
+  });
+
   test('report and settings', () => {
     const report: Report = ok('report', '--days', '60');
     assert.ok(report.totals.active > 0);
     const settings: Settings = ok('settings', 'set', 'repeat_window_days', '14');
     assert.equal(settings.repeat_window_days, 14);
     const routine: Settings = ok('settings', 'set', 'routine', '{"sat":"gym"}');
-    assert.equal(routine.routine.sat, 'gym');
-    assert.equal(routine.routine.mon, 'office', 'partial update keeps the rest');
+    assert.deepEqual(routine.routine.sat, ['gym'], 'a plain name is a one-moment day');
+    assert.deepEqual(routine.routine.mon, ['office'], 'partial update keeps the rest');
     fails(/unknown setting/, 'settings', 'set', 'nope', '1');
     fails(/whole number from 1 to 365/, 'settings', 'set', 'repeat_window_days', '"soon"');
     fails(/whole number from 1 to 365/, 'settings', 'set', 'repeat_window_days', '1e10');
     fails(/routine.mon must be a non-empty string/, 'settings', 'set', 'routine', '{"mon":5}');
     fails(/must be \{"min":n,"max":n\}/, 'settings', 'set', 'occasions', '{"office":3}');
-    const both: Settings = ok('settings', 'set', 'routine', '{"sun":"gym"}');
-    assert.equal(both.routine.sat, 'gym', 'an earlier partial update survives the next one');
-    assert.equal(both.routine.sun, 'gym');
+    const both: Settings = ok('settings', 'set', 'routine', '{"sun":["gym","dinner"]}');
+    assert.deepEqual(both.routine.sat, ['gym'], 'an earlier partial update survives the next one');
+    assert.deepEqual(both.routine.sun, ['gym', 'dinner']);
     fails(/--date must be a real date/, 'today', '--date', '2026-02-31');
     fails(/unknown command/, 'dance');
   });

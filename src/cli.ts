@@ -10,10 +10,12 @@ import { DEFAULT_SETTINGS, SAMPLE_ITEMS } from './core/defaults.ts';
 import { mergeSettings } from './core/settings.ts';
 import { ootdHome } from './core/paths.ts';
 import * as repo from './core/repo.ts';
-import { addDays, buildReport, isDirty, occasionFor, todayIn, validateWear, washLimitFor } from './core/rules.ts';
+import { addDays, buildReport, isDirty, momentsFor, occasionFor, todayIn, washLimitFor } from './core/rules.ts';
 import { migrate } from './core/schema.ts';
-import { buildToday } from './core/today.ts';
-import { parseDate, parseId, parseItemPatch, parseJson, parseNewItem, parseSettingValue } from './core/validate.ts';
+import { explainPreferences } from './core/learn.ts';
+import { loadPreferences } from './core/learn-store.ts';
+import { feel, likeWorn, logWear, pickMoment, planDay, rejectPair, skipPiece } from './core/wear.ts';
+import { parseDate, parseId, parseItemPatch, parseJson, parseMoments, parseNewItem, parseSettingValue } from './core/validate.ts';
 import { CATEGORIES } from './types.ts';
 import type { Category, Db, PhotoStore, Settings, Swatch } from './types.ts';
 
@@ -27,8 +29,11 @@ Usage: ootd <command> [args] [--pretty]
   list [--category <c>] [--status active|retired|all] [--dirty]
   find <text>                           look up items by name, color, type
   show <id>  ·  photo <id>
-  today [--occasion <o>] [--date YYYY-MM-DD]   everything needed to pick today's outfit
+  today [--date YYYY-MM-DD] [--occasion <o>]   the day's moments, each with its best outfits
+  day [--add <o>] [--remove <o>] [--set a,b,c] [--reset] [--date]   today's moments (gym, office, dinner…)
   wore <id...> [--occasion <o>] [--date YYYY-MM-DD] [--liked]
+  feel cold|warm                        tune how warmly ootd dresses you
+  taste                                 what ootd has learned about your taste
   undo [<outfit-id>]  ·  like [<outfit-id>]
   reject <id> [<other-id>]              not this today / these two don't go together
   laundry-done [<id...>]  ·  retire <id>  ·  delete <id...> (never-worn only)
@@ -49,6 +54,10 @@ const OPTIONS = {
   date: { type: 'string' },
   liked: { type: 'boolean' },
   days: { type: 'string' },
+  add: { type: 'string' },
+  remove: { type: 'string' },
+  set: { type: 'string' },
+  reset: { type: 'boolean' },
   pretty: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
@@ -179,26 +188,38 @@ const commands: Record<string, (c: Ctx) => Promise<unknown>> = {
   },
 
   async today({ db, settings, flags, today }) {
-    return buildToday(db, settings, { date: flags.date ? parseDate(flags.date) : today, occasion: flags.occasion });
+    const date = flags.date ? parseDate(flags.date) : today;
+    return planDay(db, settings, { date, occasions: flags.occasion ? parseMoments('--occasion', flags.occasion) : undefined });
+  },
+
+  async day({ db, settings, flags, today }) {
+    const date = flags.date ? parseDate(flags.date) : today;
+    const current = (await repo.getDayPlan(db, date)) ?? momentsFor(date, settings);
+    let next: string[] | null = current;
+    if (flags.reset) next = null;
+    else if (flags.set) next = parseMoments('--set', flags.set.split(','));
+    else {
+      if (flags.add) next = parseMoments('day', [...current, ...parseMoments('--add', flags.add)]);
+      if (flags.remove) {
+        const gone = parseMoments('--remove', flags.remove)[0]!;
+        if (!current.includes(gone)) throw new Error(`${gone} isn't one of the day's moments (${current.join(', ')})`);
+        next = current.filter((o) => o !== gone);
+        if (!next.length) throw new Error('a day needs at least one moment; use --reset to go back to the routine');
+      }
+    }
+    if (next !== current) await repo.setDayPlan(db, date, next);
+    const occasions = (await repo.getDayPlan(db, date)) ?? momentsFor(date, settings);
+    return { date, occasions, custom: (await repo.getDayPlan(db, date)) !== null };
   },
 
   async wore({ db, settings, flags, args, today }) {
     const ids = args.map(parseId);
     const date = flags.date ? parseDate(flags.date) : today;
-    const [items, outfits] = await Promise.all([
-      repo.listItems(db, { status: 'all' }),
-      repo.listOutfits(db, { since: addDays(date, -settings.repeat_window_days - 1), until: date }),
-    ]);
-    const { errors, warnings } = validateWear(ids, items, outfits, date, settings);
-    if (errors.length) throw new Error(errors.join('; '));
-    const outfit = await repo.insertOutfit(db, {
-      worn_on: date,
-      occasion: occasionFor(date, settings, flags.occasion),
-      weather: await weatherFor(settings, date),
-      liked: Boolean(flags.liked),
-      item_ids: ids,
-    });
-    return { outfit, warnings };
+    // Which moment: the one named, else the first one of the day not logged yet.
+    const occasion = flags.occasion
+      ? parseMoments('--occasion', flags.occasion)[0]!
+      : (pickMoment(await planDay(db, settings, { date }))?.occasion ?? occasionFor(date, settings));
+    return logWear(db, settings, { date, today, occasion, item_ids: ids, liked: Boolean(flags.liked) });
   },
 
   async undo({ db, args }) {
@@ -215,13 +236,30 @@ const commands: Record<string, (c: Ctx) => Promise<unknown>> = {
       if (b === a) throw new Error('reject needs two different ids');
       await requireItem(db, b);
     }
-    return repo.insertRejection(db, { item_a: a, item_b: b ?? null, rejected_on: today });
+    const rejection = await repo.insertRejection(db, { item_a: a, item_b: b ?? null, rejected_on: today });
+    if (b === undefined) await skipPiece(db, today, a);
+    else await rejectPair(db, today, a, b);
+    return rejection;
   },
 
-  async like({ db, args }) {
+  async like({ db, settings, args }) {
     const target = args[0] ? await repo.getOutfit(db, parseId(args[0])) : await repo.latestOutfit(db);
     if (!target) throw new Error(args[0] ? `no outfit with id ${args[0]}` : 'no outfits logged yet');
-    return repo.setOutfitLiked(db, target.id, true);
+    const liked = await repo.setOutfitLiked(db, target.id, true);
+    if (!target.liked) await likeWorn(db, liked, settings);
+    return liked;
+  },
+
+  async feel({ db, args, today }) {
+    const how = { cold: 'too_cold', warm: 'too_warm' }[args[0] ?? ''] as 'too_cold' | 'too_warm' | undefined;
+    if (!how) throw new Error('usage: ootd feel cold | ootd feel warm');
+    const offset = await feel(db, today, how);
+    return { comfort_offset_c: offset, meaning: offset === 0 ? 'neutral' : offset > 0 ? `dressing you as if it were ${offset}°C colder` : `dressing you as if it were ${-offset}°C warmer` };
+  },
+
+  async taste({ db }) {
+    const prefs = await loadPreferences(db);
+    return { signals: prefs.signals, comfort_offset_c: prefs.comfort_offset_c, statements: explainPreferences(prefs) };
   },
 
   async 'laundry-done'({ db, args }) {

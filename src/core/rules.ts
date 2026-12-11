@@ -5,6 +5,7 @@ import type {
   Category,
   DateString,
   Item,
+  OccasionDef,
   Outfit,
   Rejection,
   Report,
@@ -56,15 +57,33 @@ export function seasonFor(date: DateString, latitude: number | null): Season {
   return SEASONS_FROM_DECEMBER[latitude !== null && latitude < 0 ? (quarter + 2) % 4 : quarter]!;
 }
 
-export function occasionFor(date: DateString, settings: Settings, override?: string): string {
-  // 'casual' guards against a routine saved without every weekday.
-  return (override?.trim() || settings.routine[weekdayOf(date)] || 'casual').toLowerCase();
+/** A day's moments from any stored shape (a legacy single string is one moment): trimmed, lowercased, deduped. */
+export function normalizeMoments(value: unknown): string[] {
+  const names = [value].flat().filter((m): m is string => typeof m === 'string');
+  return [...new Set(names.map((m) => m.trim().toLowerCase()).filter(Boolean))];
 }
 
-export function formalityFor(occasion: string, settings: Settings): { min: number; max: number } {
+/** The usual day's moments in order, from the routine. Never empty: 'casual' guards against a routine saved without every weekday. */
+export function momentsFor(date: DateString, settings: Settings): string[] {
+  const moments = normalizeMoments(settings.routine[weekdayOf(date)]);
+  return moments.length > 0 ? moments : ['casual'];
+}
+
+/** One occasion: the override, else the routine's first moment. */
+export function occasionFor(date: DateString, settings: Settings, override?: string): string {
+  return override?.trim().toLowerCase() || momentsFor(date, settings)[0]!;
+}
+
+/** The occasion's settings (range and flags); unknown occasions fall back to 'casual'. */
+export function occasionDef(occasion: string, settings: Settings): OccasionDef {
   const { occasions } = settings;
   // hasOwn, not `in`/[]: an occasion like "constructor" must not hit Object.prototype.
   return (Object.hasOwn(occasions, occasion) ? occasions[occasion] : occasions.casual) ?? { min: 1, max: 5 };
+}
+
+export function formalityFor(occasion: string, settings: Settings): { min: number; max: number } {
+  const { min, max } = occasionDef(occasion, settings);
+  return { min, max };
 }
 
 export function washLimitFor(subcategory: string, category: Category, settings: Settings): number | null {
@@ -80,33 +99,43 @@ export function isDirty(item: Item): boolean {
   return item.wears_before_wash !== null && item.wears_since_wash >= item.wears_before_wash;
 }
 
+/** Dirty as of the start of `date`: wearing a piece again later the same day is the same wear. */
+const dirtyToday = (item: Item, wornToday: Set<number>) =>
+  isDirty(wornToday.has(item.id) ? { ...item, wears_since_wash: item.wears_since_wash - 1 } : item);
+
+/**
+ * The warmth band for the day: judged on the high, or on the evening temperature (the mean of the low
+ * and the high) with `evening`. `comfortOffsetC` (positive = runs cold) is subtracted first.
+ */
 export function warmthFor(
   weather: Weather | null,
   settings: Settings,
+  opts: { evening?: boolean; comfortOffsetC?: number } = {},
 ): { warmth: [number, number]; need_outerwear: boolean } {
   if (!weather) return { warmth: [1, 5], need_outerwear: false };
+  const temp = (opts.evening ? (weather.temp_min_c + weather.temp_max_c) / 2 : weather.temp_max_c) - (opts.comfortOffsetC ?? 0);
   const bands = settings.warmth_bands.toSorted((a, b) => a.max_temp_c - b.max_temp_c);
-  const band = bands.find((b) => b.max_temp_c >= weather.temp_max_c) ?? bands.at(-1);
+  const band = bands.find((b) => b.max_temp_c >= temp) ?? bands.at(-1);
   const rainy = weather.precipitation_probability >= settings.rain_outerwear_threshold;
   return { warmth: band?.warmth ?? [1, 5], need_outerwear: (band?.outerwear ?? false) || rainy };
 }
 
 /**
- * Last wear (on or before `date`) and wears within the last `windowDays` days, i.e. worn_on in
- * (date − windowDays, date]. Outfits after `date` are ignored.
+ * Last wear (on or before `date`) and the distinct days worn within the last `windowDays` days, i.e.
+ * worn_on in (date − windowDays, date]. Outfits after `date` are ignored; two outfits on one day are one wear.
  */
 function wearStats(outfits: Outfit[], date: DateString, windowDays: number) {
   const windowStart = addDays(date, -windowDays);
   const last = new Map<number, DateString>();
-  const count = new Map<number, number>();
+  const days = new Map<number, Set<DateString>>();
   for (const o of outfits) {
     if (o.worn_on > date) continue;
     for (const id of o.item_ids) {
       if ((last.get(id) ?? '') < o.worn_on) last.set(id, o.worn_on);
-      if (o.worn_on > windowStart) count.set(id, (count.get(id) ?? 0) + 1);
+      if (o.worn_on > windowStart) days.set(id, (days.get(id) ?? new Set()).add(o.worn_on));
     }
   }
-  return { last, count };
+  return { last, count: new Map([...days].map(([id, d]) => [id, d.size])) };
 }
 
 const byNumber = (a: number, b: number) => a - b;
@@ -116,23 +145,42 @@ const idKey = (ids: number[]) => ids.toSorted(byNumber).join(',');
 const HOT_DAY_C = 24;
 const COLD_DAY_C = 12;
 
+/**
+ * Candidates for one moment of `date`. Optional, for a day with several moments:
+ * - `exclude`: pieces worn earlier today in a moment this one can't carry from (shoes and accessories are exempt);
+ * - `carry`: pieces of the previous moment's outfit, kept in their slot past the cap and yesterday's rule when they still fit;
+ * - `evening` and `comfortOffsetC`: passed to warmthFor.
+ */
 export function planToday(
   items: Item[],
   outfits: Outfit[],
   rejections: Rejection[],
-  ctx: { date: DateString; occasion: string; weather: Weather | null; settings: Settings },
+  ctx: {
+    date: DateString;
+    occasion: string;
+    weather: Weather | null;
+    settings: Settings;
+    exclude?: number[];
+    carry?: number[];
+    evening?: boolean;
+    comfortOffsetC?: number;
+  },
 ): TodayPlan {
   const { date, occasion, weather, settings } = ctx;
   const formality = formalityFor(occasion, settings);
-  const { warmth, need_outerwear } = warmthFor(weather, settings);
+  const { warmth, need_outerwear } = warmthFor(weather, settings, ctx);
   // The calendar season, unless the forecast says otherwise: a 30°C December day is summer for clothes,
   // a 5°C May morning is winter. In between, the calendar decides (no shorts on a mild winter day).
   const calendar = seasonFor(date, settings.city?.latitude ?? null);
   const season: Season = !weather ? calendar : weather.temp_max_c >= HOT_DAY_C ? 'summer' : weather.temp_max_c < COLD_DAY_C ? 'winter' : calendar;
   const neglect = settings.neglect_window_days;
-  const { last, count } = wearStats(outfits, date, neglect);
+  // Rotation as of the start of the day: what an earlier moment today put on doesn't make it less due now.
+  const { last, count } = wearStats(outfits.filter((o) => o.worn_on < date), date, neglect);
   const yesterday = addDays(date, -1);
   const wornYesterday = new Set(outfits.filter((o) => o.worn_on === yesterday).flatMap((o) => o.item_ids));
+  const wornToday = new Set(outfits.filter((o) => o.worn_on === date).flatMap((o) => o.item_ids));
+  const exclude = new Set(ctx.exclude);
+  const carry = new Set(ctx.carry);
   const rejectedToday = new Set(
     rejections.filter((r) => r.item_b === null && r.rejected_on === date).map((r) => r.item_a),
   );
@@ -140,7 +188,7 @@ export function planToday(
 
   // Checked in this order; an item is counted under the first rule it fails.
   const rules: [keyof TodayPlan['excluded'], (i: Item) => boolean][] = [
-    ['dirty', isDirty],
+    ['dirty', (i) => dirtyToday(i, wornToday)],
     ['season', (i) => i.seasons.length > 0 && !i.seasons.includes(season)],
     ['rejected_today', (i) => rejectedToday.has(i.id)],
     [
@@ -165,7 +213,7 @@ export function planToday(
   const excluded = { dirty: 0, season: 0, warmth: 0, formality: 0, rejected_today: 0 };
   const slots = Object.fromEntries(CATEGORIES.map((c) => [c, [] as Candidate[]])) as Record<Category, Candidate[]>;
   for (const item of items) {
-    if (item.status !== 'active') continue;
+    if (item.status !== 'active' || (exclude.has(item.id) && !exempt(item.category))) continue;
     const failed = rules.find(([, fails]) => fails(item));
     if (failed) {
       excluded[failed[0]]++;
@@ -193,10 +241,11 @@ export function planToday(
   }
 
   for (const c of CATEGORIES) {
-    const fresh = slots[c].filter((x) => !wornYesterday.has(x.id));
+    const fresh = slots[c].filter((x) => !wornYesterday.has(x.id) || carry.has(x.id));
     // Yesterday's items only drop out if something else can fill the slot.
     const kept = fresh.length > 0 ? fresh : slots[c].map((x) => ({ ...x, score: x.score - YESTERDAY_PENALTY }));
-    slots[c] = kept.sort((a, b) => b.score - a.score || a.id - b.id).slice(0, MAX_CANDIDATES_PER_SLOT);
+    const ranked = kept.sort((a, b) => b.score - a.score || a.id - b.id);
+    slots[c] = ranked.filter((x, n) => n < MAX_CANDIDATES_PER_SLOT || carry.has(x.id));
   }
 
   const newest = outfits.toSorted(byNewest);
@@ -253,18 +302,20 @@ export function validateWear(
   if (errors.length > 0) return { errors, warnings: [] };
 
   const worn = ids.map((id) => byId.get(id)!);
+  const wornToday = new Set(outfits.filter((o) => o.worn_on === date).flatMap((o) => o.item_ids));
   const warnings: string[] = [];
   for (const i of worn) {
-    if (isDirty(i)) warnings.push(`${i.name} is due for a wash (${i.wears_since_wash}/${i.wears_before_wash} wears).`);
+    if (dirtyToday(i, wornToday)) warnings.push(`${i.name} is due for a wash (${i.wears_since_wash}/${i.wears_before_wash} wears).`);
   }
   const key = idKey(ids);
   const repeatStart = addDays(date, -settings.repeat_window_days);
   const repeat = outfits
-    .filter((o) => o.worn_on >= repeatStart && o.worn_on <= date && idKey(o.item_ids) === key)
+    // Earlier days only: the same set again later today is "keep it on" (office → dinner), not a repeat.
+    .filter((o) => o.worn_on >= repeatStart && o.worn_on < date && idKey(o.item_ids) === key)
     .toSorted(byNewest)[0];
   if (repeat) {
     const d = daysBetween(repeat.worn_on, date);
-    warnings.push(`Same outfit as on ${repeat.worn_on} (${d === 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`}).`);
+    warnings.push(`Same outfit as on ${repeat.worn_on} (${d === 1 ? 'yesterday' : `${d} days ago`}).`);
   }
   const has = (c: Category) => worn.some((i) => i.category === c);
   if (!(has('top') && has('bottom')) && !has('one_piece')) warnings.push('No top and bottom, or one-piece, in this outfit.');

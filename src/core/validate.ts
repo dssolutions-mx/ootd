@@ -1,5 +1,5 @@
 import { CATEGORIES, PATTERNS, SEASONS, WEEKDAYS } from '../types.ts';
-import type { ItemPatch, NewItem, Settings, Swatch } from '../types.ts';
+import type { ItemPatch, NewItem, OccasionDef, Settings, Swatch } from '../types.ts';
 
 // Agent-supplied JSON is a trust boundary: reject anything malformed with a message the agent can act on.
 
@@ -111,6 +111,19 @@ export function parseDate(value: string): string {
   return value;
 }
 
+export const MAX_MOMENTS = 4;
+
+/** A day's moments: one occasion name or a list of them, e.g. "office" or ["gym", "office", "dinner"]. */
+export function parseMoments(field: string, value: unknown): string[] {
+  const list = Array.isArray(value) ? value : [value];
+  const moments = list.map((m, n) => text(Array.isArray(value) ? `${field}[${n}]` : field, m).toLowerCase());
+  if (moments.length === 0) throw new Error(`${field} needs at least one moment`);
+  if (moments.length > MAX_MOMENTS) throw new Error(`${field} has more than ${MAX_MOMENTS} moments`);
+  const twice = moments.find((m, n) => moments.indexOf(m) !== n);
+  if (twice) throw new Error(`${field} lists ${twice} twice: a day can't hold the same occasion twice`);
+  return moments;
+}
+
 const int = (key: string, v: unknown, min: number, max: number) => {
   if (!Number.isInteger(v) || (v as number) < min || (v as number) > max) throw new Error(`${key} must be a whole number from ${min} to ${max}`);
   return v as number;
@@ -128,13 +141,9 @@ export function parseSettingValue(key: string, value: unknown, current: Settings
     case 'rain_outerwear_threshold':
       return int(key, value, 0, 100);
     case 'routine': {
-      if (!isObj(value)) throw new Error('routine must be an object like {"sat":"gym"}');
-      for (const [day, occasion] of Object.entries(value)) {
-        oneOf('routine day', day, WEEKDAYS);
-        text(`routine.${day}`, occasion);
-      }
-      const lowered = Object.fromEntries(Object.entries(value).map(([d, o]) => [d, (o as string).trim().toLowerCase()]));
-      return { ...current.routine, ...lowered };
+      if (!isObj(value)) throw new Error('routine must be an object like {"mon":["gym","office"],"sat":"casual"}');
+      const days = Object.entries(value).map(([day, moments]) => [oneOf('routine day', day, WEEKDAYS), parseMoments(`routine.${day}`, moments)]);
+      return { ...current.routine, ...Object.fromEntries(days) };
     }
     case 'occasions': {
       if (!isObj(value)) throw new Error('occasions must be an object like {"wedding":{"min":4,"max":5}}');
@@ -144,7 +153,15 @@ export function parseSettingValue(key: string, value: unknown, current: Settings
         const min = int(`occasions.${name}.min`, range.min, 1, 5);
         const max = int(`occasions.${name}.max`, range.max, 1, 5);
         if (min > max) throw new Error(`occasions.${name}: min is above max`);
-        out[text('occasion name', name).toLowerCase()] = { min, max };
+        const def: OccasionDef = { min, max };
+        for (const flag of ['active', 'evening'] as const) {
+          if (range[flag] === undefined) continue;
+          if (typeof range[flag] !== 'boolean') throw new Error(`occasions.${name}.${flag} must be true or false`);
+          def[flag] = range[flag];
+        }
+        const key = text('occasion name', name).toLowerCase();
+        // Setting a range keeps the occasion's flags (gym stays active) unless they are given.
+        out[key] = { ...(Object.hasOwn(current.occasions, key) ? current.occasions[key] : {}), ...def };
       }
       return { ...current.occasions, ...out };
     }
