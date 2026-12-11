@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CATEGORIES } from '../src/types.ts';
 import type { Candidate, Category, Item, Suggestion, TodayPlan } from '../src/types.ts';
-import { composeOutfits } from '../src/core/compose.ts';
+import { MAX_CANDIDATES_PER_SLOT, composeOutfits } from '../src/core/compose.ts';
 import { swatchFromName } from '../src/core/color.ts';
 import { DEFAULT_SETTINGS, SAMPLE_ITEMS } from '../src/core/defaults.ts';
 import { planToday } from '../src/core/rules.ts';
@@ -214,6 +214,22 @@ test('liked outfits get a small bonus', () => {
 test('deterministic', () => {
   const p = plan({ top: [navyShirt, redShirt], bottom: [greyChinos, greenChinos], shoes: [brownLoafers, blackBoots], accessory: [brownBelt, blackBelt] });
   assert.deepEqual(composeOutfits(p), composeOutfits(structuredClone(p)));
+});
+
+test('composeOutfits searches only the first candidates per slot, and still keeps a carried piece past that', () => {
+  const tops = Array.from({ length: MAX_CANDIDATES_PER_SLOT + 2 }, (_, i) => cand(i + 1, `shirt ${i + 1}`, { score: 100 - i }));
+  const past = MAX_CANDIDATES_PER_SLOT + 1;
+  const carriedId = MAX_CANDIDATES_PER_SLOT + 2;
+  const bottom = cand(100, 'grey chinos', { subcategory: 'chinos' });
+  const shoes = cand(200, 'brown loafers', { subcategory: 'loafers' });
+  const slots = { top: tops, bottom: [bottom], shoes: [shoes] };
+  const used = new Set(composeOutfits(plan(slots), { count: 10 }).flatMap((s) => s.item_ids));
+  assert.ok(used.has(1));
+  assert.ok(!used.has(past));
+  assert.ok(!used.has(carriedId));
+  const withCarry = composeOutfits(plan(slots), { count: 10, carry: { item_ids: [carriedId, 100, 200], from: 'office' } });
+  assert.ok(withCarry.some((s) => s.item_ids.includes(carriedId)), 'a carried piece stays in the search');
+  assert.ok(!withCarry.some((s) => s.item_ids.includes(past)));
 });
 
 test('worst case 12 × 12 × 12 × 12 stays fast', () => {
