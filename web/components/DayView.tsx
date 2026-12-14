@@ -9,6 +9,7 @@ import { momentStates, placeOf, type MomentState, type MomentView } from '@/lib/
 import { plural } from '@/lib/format';
 import { byBody, capitalize, type Piece } from '@/lib/piece';
 import { Garment } from './Garment';
+import { MiniTotem } from './Lookbook';
 import { CheckIcon, ChevronDown, CloseIcon, PlusIcon } from './icons';
 import { MOMENT_SHEET_ID, MomentSheet } from './OccasionSwitcher';
 import { MomentTune } from './MomentTune';
@@ -215,14 +216,19 @@ function Preview({ moment: m, pieces, onOpen }: { moment: MomentView; pieces: Re
     <button type="button" className="preview" onClick={onOpen}>
       {top ? (
         <>
-          <span className="mini-look" aria-hidden="true">
-            {look.map((p) => (
-              <span key={p.id}>
-                <Garment piece={p} />
+          <span className="totem-row" aria-hidden="true">
+            <MiniTotem pieces={look} />
+            <span className="totem-detail">
+              <span className="mini-look">
+                {look.map((p) => (
+                  <span key={p.id}>
+                    <Garment piece={p} />
+                  </span>
+                ))}
               </span>
-            ))}
+              <span className="mini-names">{capitalize(look.map((p) => p.name).join(', '))}</span>
+            </span>
           </span>
-          <span className="mini-names">{capitalize(look.map((p) => p.name).join(', '))}</span>
           {top.why[0] && <span className="preview-why">{capitalize(top.why[0])}.</span>}
         </>
       ) : (

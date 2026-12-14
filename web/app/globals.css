@@ -648,24 +648,151 @@ button {
   }
 }
 
-/* The look: pieces hung head to toe, each with its wall label beside it. */
-.look {
+/* The outfit as a folded valet table (#1), paired with compact piece rows and a mini Albers totem (#2) in history. */
+.look-spread {
   display: grid;
-  gap: 1.5rem;
-}
-.look-piece {
-  display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1fr);
-  gap: 1rem;
+  gap: 1.35rem;
   align-items: start;
 }
-.look-piece .garment {
+@media (min-width: 820px) {
+  .look-spread {
+    grid-template-columns: minmax(19rem, 23rem) minmax(0, 1fr);
+    gap: 2.25rem;
+  }
+}
+
+.lookbook {
+  position: relative;
+  width: min(100%, 23rem);
+  margin: 0.35rem 0 0.5rem;
+  border-radius: 16px;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 72% at 48% 10%, var(--wall-raised), transparent 64%),
+    var(--wall-sunk);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.valet-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  color: var(--ink);
+}
+.valet-piece {
+  cursor: pointer;
+  transition:
+    opacity 0.18s var(--ease-out),
+    filter 0.18s var(--ease-out);
+}
+.valet-piece.is-dimmed {
+  opacity: 0.36;
+}
+.valet-piece.is-focused {
+  filter: drop-shadow(0 0 9px color-mix(in srgb, var(--rinse) 55%, transparent));
+}
+.valet-ghost rect {
+  fill: none;
+  stroke: var(--graphite);
+  stroke-opacity: 0.28;
+  stroke-width: 1.25;
+  stroke-dasharray: 4 4;
+}
+.valet-ghost text {
+  fill: var(--graphite);
+  fill-opacity: 0.72;
+  font-size: 13px;
+  font-weight: 500;
+}
+.lay-empty {
+  position: absolute;
+  left: 1.15rem;
+  right: 1.15rem;
+  bottom: 0.9rem;
+  margin: 0;
+  color: var(--graphite);
+  font-size: var(--step--1);
+}
+.lay-toggle {
+  position: absolute;
+  z-index: 4;
+  left: 0.65rem;
+  bottom: 0.65rem;
+  min-height: 30px;
+  padding: 0 0.7rem;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--wall) 90%, transparent);
+  color: var(--graphite);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.lay-toggle[aria-pressed='true'] {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+.piece-notes {
+  display: grid;
+  gap: 0;
+  max-width: 38rem;
+}
+.piece-notes > li {
+  display: grid;
+  grid-template-columns: 3.35rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.9rem;
+  padding: 0.8rem 0.45rem;
+  margin: 0 -0.45rem;
+  border-top: 1px solid var(--hairline);
+  border-radius: var(--radius-s);
+  transition: background-color 0.15s var(--ease-out);
+}
+.piece-notes > li:first-child {
+  border-top: 0;
+}
+.piece-notes > li[data-focused] {
+  background: color-mix(in srgb, var(--ink) 4.5%, transparent);
+}
+.piece-thumb .garment {
   aspect-ratio: 4 / 5;
 }
+.piece-thumb .swatch-tile {
+  --tooth: 3px;
+}
+.piece-thumb .swatch-tile svg {
+  width: 62%;
+}
+
+/* Mini-#2 Albers Proportion Totem for worn history, collapsed moments, and Insights calendar */
+.mini-totem {
+  flex: none;
+  display: block;
+  width: 3.15rem;
+  height: auto;
+  padding: 0.2rem;
+  border-radius: var(--radius-s);
+  background: var(--wall-sunk);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.mini-totem-sm {
+  width: 2.35rem;
+  padding: 0.15rem;
+}
+.totem-row {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+.totem-detail {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
 .wall-label {
   display: grid;
   gap: 0.2rem;
-  padding-top: 0.15rem;
+  padding-top: 0.05rem;
 }
 .wall-label h3 {
   font-size: var(--step-0);
@@ -679,27 +806,15 @@ button {
   font-size: 1.0625rem;
 }
 
-@media (min-width: 720px) {
-  .look {
-    grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
-    gap: 2.25rem 1.5rem;
-  }
-  .look-piece {
-    grid-template-columns: 1fr;
-    gap: 0.9rem;
-  }
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .look-piece {
-    animation: lay-down 0.55s var(--ease-out) both;
-    animation-delay: calc(var(--i, 0) * 70ms);
+  .lookbook {
+    animation: lay-down 0.45s var(--ease-out) both;
   }
 }
 @keyframes lay-down {
   from {
     opacity: 0;
-    transform: translateY(14px) rotate(-0.6deg);
+    transform: translateY(10px);
   }
 }
 

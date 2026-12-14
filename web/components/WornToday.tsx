@@ -4,6 +4,7 @@ import { clearMoment, feelOutfit, likeOutfit } from '@/lib/actions';
 import { placeOf } from '@/lib/day';
 import { byBody, capitalize, type Piece } from '@/lib/piece';
 import { Garment } from './Garment';
+import { MiniTotem } from './Lookbook';
 import { HeartIcon } from './icons';
 import { useToast } from './Toast';
 import { attr, focusAfterUpdate } from '@/lib/focus';
@@ -52,14 +53,19 @@ export function WornMoment({ outfitId, liked, pieces, occasion }: { outfitId: nu
 
   return (
     <div className="worn">
-      <ul className="mini-look" aria-label="What you wore">
-        {look.map((p) => (
-          <li key={p.id}>
-            <Garment piece={p} />
-          </li>
-        ))}
-      </ul>
-      <p className="mini-names">{capitalize(look.map((p) => p.name).join(', '))}</p>
+      <div className="totem-row">
+        <MiniTotem pieces={look} />
+        <div className="totem-detail">
+          <ul className="mini-look" aria-label="What you wore">
+            {look.map((p) => (
+              <li key={p.id}>
+                <Garment piece={p} />
+              </li>
+            ))}
+          </ul>
+          <p className="mini-names">{capitalize(look.map((p) => p.name).join(', '))}</p>
+        </div>
+      </div>
       <div className="worn-actions">
         <button type="button" className="btn btn-s like-btn" aria-pressed={shownLiked} onClick={toggleLike} disabled={pending}>
           <HeartIcon />
