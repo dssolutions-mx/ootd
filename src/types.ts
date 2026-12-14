@@ -159,7 +159,7 @@ export interface Candidate {
   palette: Swatch[];
   days_since_worn: number | null; // null = never worn
   wears_in_window: number;
-  score: number; // higher = more overdue; candidates are sorted by it, descending
+  score: number; // higher = more overdue; candidates are sorted by it, descending, with a per-date tie-break
 }
 
 /** A complete outfit proposed by src/core/compose.ts. */
