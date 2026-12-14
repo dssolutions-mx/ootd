@@ -169,6 +169,7 @@ function CalendarSection({ today, outfits, pieces }: { today: string; outfits: A
               subcategory: p.subcategory,
               pattern: p.pattern,
               swatches: p.swatches,
+              photo: p.photo,
             })),
         }));
         return { date, label: formatDay(date, { weekday: 'short', day: 'numeric', month: 'short' }), today: date === today, looks };

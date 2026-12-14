@@ -1,6 +1,7 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   garmentTone,
   planTotem,
@@ -11,9 +12,11 @@ import {
   type ShoeKind,
   type TopKind,
 } from '@/lib/lay';
-import { capitalize, type Piece } from '@/lib/piece';
+import { BODY_ORDER, capitalize, type Piece } from '@/lib/piece';
 
-export type TotemPiece = Pick<Piece, 'id' | 'name' | 'category' | 'subcategory' | 'pattern' | 'swatches'>;
+export type TotemPiece = Pick<Piece, 'id' | 'name' | 'category' | 'subcategory' | 'pattern' | 'swatches'> & {
+  photo?: string | null;
+};
 
 function cleanSvgId(raw: string): string {
   return `ootd-${raw.replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -181,6 +184,7 @@ export function Lookbook({
       aria-label={names.length ? `Outfit valet preview: ${names.join(', ')}` : 'Outfit valet preview, nothing chosen yet'}
       aria-live={live ? 'polite' : undefined}
     >
+      <div className="valet-stage">
       <svg viewBox="0 0 400 456" className="valet-svg" aria-hidden="true">
         <defs>
           {pieces.map((p) => (
@@ -385,6 +389,80 @@ export function Lookbook({
           {photoWeave ? 'Photo weave' : 'Color weave'}
         </button>
       )}
+      </div>
+      {pieces.length > 0 && <RealPhotos pieces={pieces} />}
+    </div>
+  );
+}
+
+/** The uploaded photo for each piece, in body order, labeled so the drawing can be matched to the closet. */
+export function RealPhotos({
+  pieces,
+  enlarge = true,
+  compact = false,
+}: {
+  pieces: TotemPiece[];
+  /** False when this strip sits inside another button (a collapsed preview). */
+  enlarge?: boolean;
+  compact?: boolean;
+}) {
+  const ordered = pieces.toSorted((a, b) => BODY_ORDER.indexOf(a.category) - BODY_ORDER.indexOf(b.category) || a.id - b.id);
+  const [zoom, setZoom] = useState<number | null>(null);
+  const open = ordered.find((p) => p.id === zoom);
+
+  useEffect(() => {
+    if (zoom == null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoom(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoom]);
+
+  return (
+    <div className={compact ? 'real-photos real-photos-compact' : 'real-photos'}>
+      <p className="real-photos-label">The pieces</p>
+      <ul>
+        {ordered.map((p) => {
+          const label = `#${p.id} ${capitalize(p.name)}`;
+          const frame = (
+            <>
+              <span className="real-photo-frame">
+                {p.photo ? <img src={p.photo} alt="" /> : <span className="real-photo-empty">No photo</span>}
+              </span>
+              <span className="real-photo-id">#{p.id}</span>
+              <span className="real-photo-name">{capitalize(p.name)}</span>
+            </>
+          );
+          return (
+            <li key={p.id}>
+              {enlarge && p.photo ? (
+                <button type="button" className="real-photo" onClick={() => setZoom(p.id)} aria-label={`Enlarge ${label}`}>
+                  {frame}
+                </button>
+              ) : (
+                <div className="real-photo" aria-label={label}>
+                  {frame}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {enlarge &&
+        open?.photo &&
+        createPortal(
+          <div className="photo-zoom" role="dialog" aria-modal="true" aria-label={`#${open.id} ${capitalize(open.name)}`} onClick={() => setZoom(null)}>
+            <button type="button" className="photo-zoom-close" onClick={() => setZoom(null)}>
+              Close
+            </button>
+            <img src={open.photo} alt="" />
+            <p>
+              #{open.id} {capitalize(open.name)}
+            </p>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { Fragment, useId, useState, type CSSProperties } from 'react';
-import { MiniTotem, type TotemPiece } from '../Lookbook';
+import { MiniTotem, RealPhotos, type TotemPiece } from '../Lookbook';
 import s from './insights.module.css';
 
 export type Look = { occasion: string; pieces: TotemPiece[] };
@@ -60,6 +60,8 @@ export function WearCalendar({ weeks, months }: { weeks: Day[][]; months: (strin
           shown.looks.map((l, n) => (
             <div key={`${l.occasion}-${n}`} className={s.lookRow}>
               <MiniTotem pieces={l.pieces} size="sm" />
+              <div className={s.lookDetail}>
+              <RealPhotos pieces={l.pieces} compact />
               <p>
                 <strong>{shown.label}</strong>, {l.occasion}:{' '}
                 {l.pieces.map((p, i) => (
@@ -72,6 +74,7 @@ export function WearCalendar({ weeks, months }: { weeks: Day[][]; months: (strin
                   </Fragment>
                 ))}
               </p>
+              </div>
             </div>
           ))
         ) : (

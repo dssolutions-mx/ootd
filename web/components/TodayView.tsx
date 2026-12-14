@@ -145,7 +145,9 @@ export function TodayView({ suggestions, pieces, slots, occasion, carryFrom, ove
                 <Garment piece={p} eager={n < 2} />
               </div>
               <div className="wall-label">
-                <h3>{capitalize(p.name)}</h3>
+                <h3>
+                  <span className="piece-id">#{p.id}</span> {capitalize(p.name)}
+                </h3>
                 {from && kept.has(p.id) && <p className="carry-mark">From {placeOf(from)}</p>}
                 {from && !kept.has(p.id) && p.category !== 'accessory' && <p className="swap-mark">Swap in</p>}
                 <p className="muted small">
