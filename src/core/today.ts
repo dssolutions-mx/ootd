@@ -23,12 +23,13 @@ export async function buildDay(
   },
 ): Promise<DayPlan> {
   const { date } = opts;
-  const [items, outfits, rejections, weather, stored] = await Promise.all([
+  const [items, outfits, rejections, weather, stored, overrides] = await Promise.all([
     repo.listItems(db, { status: 'active' }),
     repo.listOutfits(db, { until: date }), // full history: "last worn" and liked outfits can be older than any window
     repo.listRejections(db),
     settings.city ? getWeather(settings.city, date) : null,
     opts.occasions ? null : repo.getDayPlan(db, date),
+    repo.listMomentOverrides(db, date), // even a one-moment view: a logged outfit is learned against the same inputs
   ]);
   if (items.length === 0) throw new Error('your closet is empty: add clothes with ootd add, or try ootd init --sample');
 
@@ -54,6 +55,7 @@ export async function buildDay(
       carry,
       evening,
       comfortOffsetC: opts.comfortOffsetC,
+      override: overrides[occasion] ?? null,
     });
     plan.suggestions = composeOutfits(plan, {
       bonus: opts.bonus?.(occasion),

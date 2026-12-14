@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { CATEGORIES } from '@ootd/types.ts';
 import type { Category } from '@ootd/types.ts';
 import * as repo from '@ootd/core/repo.ts';
-import { momentsFor, normalizeMoments } from '@ootd/core/rules.ts';
+import { emptyOverride } from '@ootd/core/override.ts';
+import { formalityFor, momentsFor, normalizeMoments } from '@ootd/core/rules.ts';
 import { MAX_MOMENTS } from '@ootd/core/validate.ts';
 import { planDay, rememberShown } from '@ootd/core/wear.ts';
 import { DayView } from '@/components/DayView';
@@ -40,6 +41,11 @@ export default async function TodayPage({ searchParams }: PageProps<'/'>) {
     slots: Object.fromEntries(CATEGORIES.map((c) => [c, m.slots[c].map((x) => x.id)])) as Record<Category, number[]>,
     dirty: m.excluded.dirty,
     worn: m.worn && { id: m.worn.id, liked: m.worn.liked, ids: m.worn.item_ids },
+    baseFormality: formalityFor(m.occasion, settings),
+    formality: m.formality,
+    override: m.override ?? emptyOverride(),
+    forecastTemp: day.weather ? (m.evening ? eveningTemp(day.weather) : day.weather.temp_max_c) : null,
+    forecastRain: day.weather ? day.weather.precipitation_probability : null,
   }));
   const used = new Set(moments.flatMap((m) => [...m.suggestions.flatMap((s) => s.ids), ...CATEGORIES.flatMap((c) => m.slots[c]), ...(m.worn?.ids ?? [])]));
 
