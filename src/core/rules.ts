@@ -140,11 +140,16 @@ function wearStats(outfits: Outfit[], date: DateString, windowDays: number) {
   return { last, count: new Map([...days].map(([id, d]) => [id, d.size])) };
 }
 
-/** Order among equal scores: FNV-1a of `date:id`. The same day stays put; the next day surfaces other pieces. */
+/** Order among equal scores: hashed `date:id` so the same day stays put and the next day surfaces other pieces. */
 function tieBreak(date: DateString, id: number): number {
   const key = `${date}:${id}`;
   let h = 0x811c9dc5;
   for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193);
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
   return h >>> 0;
 }
 

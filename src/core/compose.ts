@@ -133,7 +133,8 @@ const byOrder = (a: Piece, b: Piece) => ORDER[a.slot] - ORDER[b.slot];
  * Accessories are left out, as in scoring; pieces missing from the plan count as least overdue.
  */
 export function featuresOf(plan: TodayPlan, itemIds: number[], items: Item[]): OutfitFeatures {
-  const rotation = rotationScale(CORE.flatMap((s) => plan.slots[s]));
+  const chosen = new Set(itemIds);
+  const rotation = rotationScale(CORE.flatMap((s) => cappedForSearch(plan.slots[s], chosen)));
   const inPlan = new Map(CORE.flatMap((s) => plan.slots[s].map((c) => [c.id, c] as const)));
   const pieces = items
     .filter((i) => itemIds.includes(i.id) && CORE.includes(i.category))
