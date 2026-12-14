@@ -1,10 +1,11 @@
 'use client';
-import { useId, useState, useTransition, type CSSProperties } from 'react';
+import { useId, useState, useTransition } from 'react';
 import type { Category } from '@ootd/types.ts';
 import { skipToday, undoOutfit, wearOutfit } from '@/lib/actions';
 import { placeOf, type MomentView } from '@/lib/day';
 import { BODY_ORDER, byBody, capitalize, CATEGORY_LABEL, lastWornText, type Piece } from '@/lib/piece';
 import { Garment } from './Garment';
+import { Lookbook } from './Lookbook';
 import { Swatches } from './Swatches';
 import { useToast } from './Toast';
 import { focusAfterUpdate } from '@/lib/focus';
@@ -24,6 +25,7 @@ export function TodayView({ suggestions, pieces, slots, occasion, carryFrom, ove
   const [index, setIndex] = useState(0);
   const [picking, setPicking] = useState(suggestions.length === 0);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [focusedId, setFocusedId] = useState<number | null>(null);
   const [pending, start] = useTransition();
   const toast = useToast();
   const pickTitle = useId();
@@ -55,6 +57,7 @@ export function TodayView({ suggestions, pieces, slots, occasion, carryFrom, ove
     });
 
   const another = () => {
+    setFocusedId(null);
     if (index + 1 < suggestions.length) return setIndex(index + 1);
     setSelected(new Set(current?.ids));
     setPicking(true);
@@ -84,6 +87,7 @@ export function TodayView({ suggestions, pieces, slots, occasion, carryFrom, ove
         <p className="lede" style={{ marginTop: '0.5rem' }}>
           Everything that suits {placeOf(occasion)} today, longest unworn first. Tap to choose.
         </p>
+        <Lookbook pieces={piecesOf([...selected]).sort(byBody)} live />
         {BODY_ORDER.filter((c) => slots[c].length > 0).map((c) => (
           <div className="slot" key={c}>
             <h4 className="subhead">{CATEGORY_LABEL[c].many}</h4>
@@ -127,27 +131,39 @@ export function TodayView({ suggestions, pieces, slots, occasion, carryFrom, ove
   const from = kept.size > 0 ? carryFrom : null;
   return (
     <div>
-      <ul className="look" key={index}>
-        {look.map((p, n) => (
-          <li className="look-piece" key={p.id} style={{ '--i': n } as CSSProperties}>
-            <Garment piece={p} eager={n < 2} />
-            <div className="wall-label">
-              <h3>{capitalize(p.name)}</h3>
-              {from && kept.has(p.id) && <p className="carry-mark">From {placeOf(from)}</p>}
-              {from && !kept.has(p.id) && p.category !== 'accessory' && <p className="swap-mark">Swap in</p>}
-              <p className="muted small">
-                {capitalize(p.subcategory)}
-                {p.pattern !== 'solid' && p.pattern !== 'other' ? `, ${p.pattern}` : ''}
-              </p>
-              {(p.daysSince === null || p.daysSince >= overdueAfter) && <p className="overdue">{lastWornText(p)}</p>}
-              <Swatches swatches={p.swatches} measured={p.measured} />
+      <div className="look-spread" key={index}>
+        <Lookbook pieces={look} focusedId={focusedId} onFocusPiece={setFocusedId} />
+        <ul className="piece-notes">
+          {look.map((p, n) => (
+            <li
+              key={p.id}
+              data-focused={focusedId === p.id ? '' : undefined}
+              onPointerEnter={() => setFocusedId(p.id)}
+              onPointerLeave={() => setFocusedId(null)}
+            >
+              <div className="piece-thumb">
+                <Garment piece={p} eager={n < 2} />
+              </div>
+              <div className="wall-label">
+                <h3>
+                  <span className="piece-id">#{p.id}</span> {capitalize(p.name)}
+                </h3>
+                {from && kept.has(p.id) && <p className="carry-mark">From {placeOf(from)}</p>}
+                {from && !kept.has(p.id) && p.category !== 'accessory' && <p className="swap-mark">Swap in</p>}
+                <p className="muted small">
+                  {capitalize(p.subcategory)}
+                  {p.pattern !== 'solid' && p.pattern !== 'other' ? `, ${p.pattern}` : ''}
+                </p>
+                {(p.daysSince === null || p.daysSince >= overdueAfter) && <p className="overdue">{lastWornText(p)}</p>}
+                <Swatches swatches={p.swatches} measured={p.measured} />
+              </div>
               <button type="button" className="text-btn" disabled={pending} onClick={() => skip(p)}>
                 Not this piece
               </button>
-            </div>
-          </li>
-        ))}
-      </ul>
+            </li>
+          ))}
+        </ul>
+      </div>
 
       {current.why.length > 0 && (
         <div className="why">

@@ -162,7 +162,15 @@ function CalendarSection({ today, outfits, pieces }: { today: string; outfits: A
           pieces: o.item_ids
             .map((id) => pieces.get(id))
             .filter((p): p is Piece => !!p)
-            .map((p) => ({ id: p.id, name: p.name, hex: p.swatches[0]?.hex ?? '#a7a29a' })),
+            .map((p) => ({
+              id: p.id,
+              name: p.name,
+              category: p.category,
+              subcategory: p.subcategory,
+              pattern: p.pattern,
+              swatches: p.swatches,
+              photo: p.photo,
+            })),
         }));
         return { date, label: formatDay(date, { weekday: 'short', day: 'numeric', month: 'short' }), today: date === today, looks };
       }),
